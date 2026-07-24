@@ -19,6 +19,7 @@
 #include "PocketSnapshotParser.h"
 #include "PocketText.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/reader/EpubProgress.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -44,6 +45,33 @@ void drawFitted(const GfxRenderer& renderer, const int font, const int x, const 
   const char* fitted = pocket::truncateToWidth(
       value, width, buffer, [&](const char* candidate) { return renderer.getTextWidth(font, candidate, style); });
   renderer.drawText(font, x, y, fitted, true, style);
+}
+
+constexpr int8_t READING_PROGRESS_NEW = -1;
+constexpr int8_t READING_PROGRESS_LEGACY = -2;
+
+int8_t loadReadingProgressPercent(const pocket::ReadingItem& item) {
+  char path[96];
+  if (!pocket::readingPath(item, path, sizeof(path))) return READING_PROGRESS_NEW;
+
+  // Epub cache keys use std::hash<std::string>. This cold-path temporary is
+  // bounded to 95 bytes and avoids changing the cache identity of existing books.
+  const std::string epubPath(path);
+  const size_t cacheKey = std::hash<std::string>{}(epubPath);
+  char cachePath[48];
+  std::snprintf(cachePath, sizeof(cachePath), "/.crosspoint/epub_%lu/progress.bin",
+                static_cast<unsigned long>(cacheKey));
+  HalFile file;
+  if (!Storage.openFileForRead("PKT", cachePath, file)) return READING_PROGRESS_NEW;
+
+  uint8_t data[EpubProgress::CURRENT_BYTES];
+  const int dataSize = file.read(data, sizeof(data));
+  EpubProgress::Record progress;
+  if (dataSize <= 0 || !EpubProgress::decode(data, static_cast<size_t>(dataSize), progress)) {
+    return READING_PROGRESS_NEW;
+  }
+  if (progress.hasPercent) return EpubProgress::wholePercent(progress.percentBasisPoints);
+  return progress.spineIndex == 0 && progress.pageNumber == 0 ? READING_PROGRESS_NEW : READING_PROGRESS_LEGACY;
 }
 
 }  // namespace
@@ -546,9 +574,11 @@ void PocketActivity::restoreCachedReadings() {
 
 void PocketActivity::refreshReadingLocalState() {
   std::fill(std::begin(readingLocal), std::end(readingLocal), false);
+  std::fill(std::begin(readingProgressPercent), std::end(readingProgressPercent), READING_PROGRESS_NEW);
   for (size_t index = 0; index < readings.itemCount; ++index) {
     const auto* item = readings.itemAt(index);
     readingLocal[index] = item != nullptr && pocket::isReadingDownloaded(*item);
+    if (readingLocal[index]) readingProgressPercent[index] = loadReadingProgressPercent(*item);
   }
 }
 
@@ -1080,7 +1110,21 @@ void PocketActivity::renderReadings(const Rect& content) {
       [this](const int index) -> std::string {
         const auto* item = readings.itemAt(index);
         if (item == nullptr) return "";
-        const char* state = readingLocal[index] ? tr(STR_POCKET_ON_DEVICE) : tr(STR_POCKET_AVAILABLE);
+        char progress[40];
+        const char* state = nullptr;
+        if (!readingLocal[index]) {
+          state = tr(STR_POCKET_AVAILABLE);
+        } else if (readingProgressPercent[index] == READING_PROGRESS_NEW) {
+          state = tr(STR_POCKET_NEW);
+        } else if (readingProgressPercent[index] == READING_PROGRESS_LEGACY) {
+          state = tr(STR_POCKET_IN_PROGRESS);
+        } else if (readingProgressPercent[index] >= 100) {
+          state = tr(STR_POCKET_FINISHED);
+        } else {
+          std::snprintf(progress, sizeof(progress), tr(STR_POCKET_IN_PROGRESS_FORMAT),
+                        static_cast<unsigned>(readingProgressPercent[index]));
+          state = progress;
+        }
         return item->byline[0] == '\0' ? state : std::string(item->byline) + " · " + state;
       });
 }

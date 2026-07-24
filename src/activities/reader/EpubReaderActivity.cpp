@@ -20,6 +20,7 @@
 #include "BookmarkEntry.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "EpubProgress.h"
 #include "EpubReaderBookmarksActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
 #include "EpubReaderFootnotesActivity.h"
@@ -163,11 +164,12 @@ void EpubReaderActivity::onEnter() {
 
   HalFile f;
   if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
-    uint8_t data[6];
-    int dataSize = f.read(data, 6);
-    if (dataSize == 4 || dataSize == 6) {
-      currentSpineIndex = data[0] + (data[1] << 8);
-      nextPageNumber = data[2] + (data[3] << 8);
+    uint8_t data[EpubProgress::CURRENT_BYTES];
+    const int dataSize = f.read(data, sizeof(data));
+    EpubProgress::Record progress;
+    if (dataSize > 0 && EpubProgress::decode(data, static_cast<size_t>(dataSize), progress)) {
+      currentSpineIndex = progress.spineIndex;
+      nextPageNumber = progress.pageNumber;
       if (nextPageNumber == UINT16_MAX) {
         // UINT16_MAX is an in-memory navigation sentinel for "open previous
         // chapter on its last page". It should never be treated as persisted
@@ -177,9 +179,7 @@ void EpubReaderActivity::onEnter() {
       }
       cachedSpineIndex = currentSpineIndex;
       LOG_DBG("ERS", "Loaded cache: %d, %d", currentSpineIndex, nextPageNumber);
-    }
-    if (dataSize == 6) {
-      cachedChapterTotalPageCount = data[4] + (data[5] << 8);
+      if (progress.hasPageCount) cachedChapterTotalPageCount = progress.pageCount;
     }
   }
   // We may want a better condition to detect if we are opening for the first time.
