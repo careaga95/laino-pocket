@@ -4,6 +4,21 @@ These formats describe the SD-card cache files under `/.crosspoint/epub_<hash>/`
 All POD fields are written in the ESP32 little-endian representation used by
 `Serialization.h`; strings are length-prefixed UTF-8.
 
+## `progress.bin`
+
+`progress.bin` stores the resume position and whole-book reading progress. Its
+length identifies the format so current firmware can still open existing
+caches:
+
+| Bytes | Fields |
+| ---: | --- |
+| 4 | `u16 spineIndex`, `u16 pageNumber` |
+| 6 | Legacy fields plus `u16 pageCount` |
+| 8 | 6-byte fields plus `u16 percentBasisPoints` (`0`–`10000`) |
+
+All fields are little-endian. Current firmware writes the 8-byte form
+atomically through `ProgressFile` and accepts all three exact lengths.
+
 ## `book.bin`
 
 ### Version 7

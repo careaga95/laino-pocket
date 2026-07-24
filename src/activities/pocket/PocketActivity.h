@@ -62,6 +62,7 @@ class PocketActivity final : public Activity {
   size_t itemIndex = 0;
   size_t readingIndex = 0;
   bool readingLocal[pocket::MAX_READING_ITEMS]{};
+  int8_t readingProgressPercent[pocket::MAX_READING_ITEMS]{};
 
  public:
   explicit PocketActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
