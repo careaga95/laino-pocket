@@ -10,7 +10,7 @@ add_executable(PocketReadingTest
 
 target_include_directories(PocketReadingTest PRIVATE
   ${REPO_ROOT}/src/activities/pocket
-  ${REPO_ROOT}/.pio/libdeps/gh_release/ArduinoJson/src
+  ${ARDUINOJSON_INCLUDE_DIR}
 )
 
 target_link_libraries(PocketReadingTest PRIVATE
