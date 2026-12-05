@@ -80,8 +80,7 @@ class RevocationPersistenceCoordinator {
   RevocationPersistenceState recordClearRetry(bool clearSucceeded);
   [[nodiscard]] RevocationPersistenceState state() const { return current; }
   [[nodiscard]] bool resolved() const {
-    return current == RevocationPersistenceState::TombstoneSaved ||
-           current == RevocationPersistenceState::KeyCleared;
+    return current == RevocationPersistenceState::TombstoneSaved || current == RevocationPersistenceState::KeyCleared;
   }
 
  private:

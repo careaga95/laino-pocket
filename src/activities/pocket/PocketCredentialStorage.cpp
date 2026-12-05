@@ -10,7 +10,7 @@ CredentialLoadResult loadCredentialFromStorage(CredentialBlobStorage& storage, C
   if (lengthResult != BlobStorageResult::Ok) return CredentialLoadResult::StorageError;
   if (length != CREDENTIAL_BLOB_BYTES) {
     return storage.remove() != BlobStorageResult::Error ? CredentialLoadResult::CorruptRemoved
-                                                       : CredentialLoadResult::StorageError;
+                                                        : CredentialLoadResult::StorageError;
   }
 
   uint8_t blob[CREDENTIAL_BLOB_BYTES]{};
@@ -21,7 +21,7 @@ CredentialLoadResult loadCredentialFromStorage(CredentialBlobStorage& storage, C
   if (!decodeCredentialBlob(blob, sizeof(blob), credential)) {
     secureClear(blob, sizeof(blob));
     return storage.remove() != BlobStorageResult::Error ? CredentialLoadResult::CorruptRemoved
-                                                       : CredentialLoadResult::StorageError;
+                                                        : CredentialLoadResult::StorageError;
   }
   secureClear(blob, sizeof(blob));
   return credential.state == CredentialState::Paired ? CredentialLoadResult::Paired

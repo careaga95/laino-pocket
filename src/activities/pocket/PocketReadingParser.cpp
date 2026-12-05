@@ -87,8 +87,8 @@ ReadingParseResult parseItem(JsonObjectConst source, ReadingItem& item) {
   item.bytes = source["bytes"].as<uint32_t>();
   if (!isReadingUuid(item.id) || !isValidDisplayUtf8(item.title) ||
       (item.byline[0] != '\0' && !isValidDisplayUtf8(item.byline)) || !isLowerHexDigest(item.sha256) ||
-      item.queuedAtEpoch == 0 || item.bytes == 0 ||
-      item.bytes > MAX_READING_EPUB_BYTES || std::strcmp(source["format"].as<const char*>(), "epub") != 0) {
+      item.queuedAtEpoch == 0 || item.bytes == 0 || item.bytes > MAX_READING_EPUB_BYTES ||
+      std::strcmp(source["format"].as<const char*>(), "epub") != 0) {
     return ReadingParseResult::InvalidValue;
   }
   return ReadingParseResult::Success;

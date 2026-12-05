@@ -98,7 +98,8 @@ TEST(PocketReadingParserTest, RejectsNonV4UuidDuplicateUnsafeDigestAndInvalidLen
   EXPECT_EQ(pocket::parseReadingManifest(json.data(), json.size(), manifest), pocket::ReadingParseResult::InvalidValue);
 
   json = manifestJson(itemJson() + "," + itemJson());
-  EXPECT_EQ(pocket::parseReadingManifest(json.data(), json.size(), manifest), pocket::ReadingParseResult::DuplicateItem);
+  EXPECT_EQ(pocket::parseReadingManifest(json.data(), json.size(), manifest),
+            pocket::ReadingParseResult::DuplicateItem);
 
   json = manifestJson(itemJson());
   json.replace(json.find(VALID_SHA), 1, "A");
