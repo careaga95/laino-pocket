@@ -5,11 +5,13 @@
 
 #include "PocketBundleWorker.h"
 #include "PocketCredentialStore.h"
+#include "PocketReadReceipts.h"
 #include "PocketReadingCache.h"
 #include "PocketReadingWorker.h"
 #include "PocketSdCacheStorage.h"
 #include "PocketSnapshot.h"
 #include "PocketSnapshotCache.h"
+#include "PocketSyncPlan.h"
 #include "activities/Activity.h"
 
 struct Rect;
@@ -31,7 +33,7 @@ class PocketActivity final : public Activity {
   };
   enum class View : uint8_t { Today, Sections, Section, Detail, ReadingList };
   enum class TodaySlot : uint8_t { NextMeeting, TopPriority, Waiting, Owe, Count };
-  enum class PendingNetworkAction : uint8_t { None, Snapshot, ReadingManifest, ReadingDownload };
+  enum class PendingNetworkAction : uint8_t { None, FullSync, ReadingManifest, ReadingDownload };
   enum class WorkerKind : uint8_t { None, Snapshot, Reading };
 
   pocket::PocketSdCacheStorage cacheStorage;
@@ -55,6 +57,11 @@ class PocketActivity final : public Activity {
   bool sectionFromToday = false;
   WorkerKind workerKind = WorkerKind::None;
   PendingNetworkAction pendingNetworkAction = PendingNetworkAction::None;
+  pocket::SyncPlan syncPlan;
+  SyncNotice syncFailureNotice = SyncNotice::None;
+  bool syncCancelled = false;
+  bool snapshotUpdated = false;
+  bool openAfterDownload = false;
   uint32_t workerStackMargin = 0;
   View view = View::Today;
   size_t todaySelection = 0;
@@ -88,8 +95,16 @@ class PocketActivity final : public Activity {
   void requestReadingDownload();
   void requestNetworkAction(PendingNetworkAction action);
   void onWifiSelectionComplete(bool connected);
+  void beginSync(PendingNetworkAction action);
+  void runNextSyncStep();
+  void finishSync();
+  void planReadingWork();
+  bool loadReadingItem(uint8_t index, pocket::ReadingItem& destination);
+  void recordReadReceipt(const char* id);
+  void finishFailedStep(const pocket::PocketClientOutcome& outcome, bool download,
+                        pocket::ReadingDownloadResult downloadResult);
   bool startWorker();
-  bool startReadingWorker(pocket::ReadingWorkerOperation operation);
+  bool startReadingWorker(pocket::ReadingWorkerOperation operation, const pocket::ReadingItem* item);
   void processWorkerResult();
   void processReadingWorkerResult();
   void cancelWorkerAndExit();
