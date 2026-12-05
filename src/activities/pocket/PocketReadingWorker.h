@@ -11,7 +11,7 @@
 
 namespace pocket {
 
-enum class ReadingWorkerOperation : uint8_t { Manifest, Download };
+enum class ReadingWorkerOperation : uint8_t { Manifest, Download, ReadReceipt };
 
 struct ReadingWorkerContext {
   WorkerLifecycle lifecycle;

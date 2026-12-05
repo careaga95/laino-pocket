@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <new>
 #include <string>
 
@@ -112,6 +113,7 @@ void PocketActivity::onEnter() {
   loadEmptyReadingManifest(readings);
   workerKind = WorkerKind::None;
   pendingNetworkAction = PendingNetworkAction::None;
+  syncPlan.clear();
   initialRenderComplete = false;
   reloadCredential();
   autoSyncPending = canSync() && wifiConnected() && refreshDue();
@@ -163,23 +165,19 @@ void PocketActivity::openHari() {
   });
 }
 
-void PocketActivity::requestSync() { requestNetworkAction(PendingNetworkAction::Snapshot); }
+void PocketActivity::requestSync() { requestNetworkAction(PendingNetworkAction::FullSync); }
 
 void PocketActivity::requestReadingManifestSync() { requestNetworkAction(PendingNetworkAction::ReadingManifest); }
 
 void PocketActivity::requestReadingDownload() { requestNetworkAction(PendingNetworkAction::ReadingDownload); }
 
 void PocketActivity::requestNetworkAction(const PendingNetworkAction action) {
-  if (!canSync() || workerRunning || pendingNetworkAction != PendingNetworkAction::None) {
+  if (!canSync() || workerRunning || syncPlan.active() || pendingNetworkAction != PendingNetworkAction::None) {
     if (!canSync() && !workerRunning) openHari();
     return;
   }
   if (wifiConnected()) {
-    if (action == PendingNetworkAction::Snapshot)
-      startWorker();
-    else
-      startReadingWorker(action == PendingNetworkAction::ReadingManifest ? pocket::ReadingWorkerOperation::Manifest
-                                                                         : pocket::ReadingWorkerOperation::Download);
+    beginSync(action);
     return;
   }
   pendingNetworkAction = action;
@@ -199,16 +197,209 @@ void PocketActivity::onWifiSelectionComplete(const bool connected) {
   const PendingNetworkAction action = pendingNetworkAction;
   pendingNetworkAction = PendingNetworkAction::None;
   if (connected && canSync()) {
-    if (action == PendingNetworkAction::Snapshot)
-      startWorker();
-    else if (action == PendingNetworkAction::ReadingManifest)
-      startReadingWorker(pocket::ReadingWorkerOperation::Manifest);
-    else if (action == PendingNetworkAction::ReadingDownload)
-      startReadingWorker(pocket::ReadingWorkerOperation::Download);
+    beginSync(action);
   } else {
     if (canSync()) syncNotice = SyncNotice::NoWifi;
     requestUpdate();
   }
+}
+
+void PocketActivity::beginSync(const PendingNetworkAction action) {
+  if (workerRunning || syncPlan.active() || !canSync()) return;
+  syncFailureNotice = SyncNotice::None;
+  syncCancelled = false;
+  snapshotUpdated = false;
+  openAfterDownload = false;
+  switch (action) {
+    case PendingNetworkAction::FullSync:
+      syncPlan.startFull();
+      break;
+    case PendingNetworkAction::ReadingManifest:
+      syncPlan.startReadings();
+      break;
+    case PendingNetworkAction::ReadingDownload:
+      if (view != View::ReadingList || readings.itemAt(readingIndex) == nullptr) return;
+      syncPlan.startDownload(static_cast<uint8_t>(readingIndex));
+      openAfterDownload = true;
+      break;
+    case PendingNetworkAction::None:
+      return;
+  }
+  runNextSyncStep();
+}
+
+// Starts the plan's current step on a worker, or finishes the sync when nothing is left. Only one
+// of snapshot and reading manifest is ever expanded in RAM, and neither while TLS runs.
+void PocketActivity::runNextSyncStep() {
+  while (syncPlan.active()) {
+    const pocket::SyncStep step = syncPlan.current();
+    bool started = false;
+    if (step.kind == pocket::SyncStepKind::Snapshot) {
+      started = startWorker();
+    } else if (step.kind == pocket::SyncStepKind::Manifest) {
+      started = startReadingWorker(pocket::ReadingWorkerOperation::Manifest, nullptr);
+    } else {
+      pocket::ReadingItem item{};
+      if (!loadReadingItem(step.itemIndex, item)) {
+        LOG_ERR("PKT", "Sync step item %u unavailable", static_cast<unsigned>(step.itemIndex));
+        syncPlan.finishCurrent(pocket::SyncStepOutcome::Failed);
+        continue;
+      }
+      started =
+          startReadingWorker(step.kind == pocket::SyncStepKind::Download ? pocket::ReadingWorkerOperation::Download
+                                                                         : pocket::ReadingWorkerOperation::ReadReceipt,
+                             &item);
+    }
+    if (started) return;
+    syncFailureNotice = SyncNotice::LowMemory;
+    syncPlan.clear();
+  }
+  finishSync();
+}
+
+void PocketActivity::finishSync() {
+  syncPlan.clear();
+  if (view == View::ReadingList) {
+    pocket::loadEmptySnapshot(snapshot);
+    restoreCachedReadings();
+    if (readingIndex >= readings.itemCount) readingIndex = readings.itemCount == 0 ? 0 : readings.itemCount - 1;
+  } else {
+    pocket::loadEmptyReadingManifest(readings);
+    restoreCachedSnapshot();
+    if (snapshotUpdated) {
+      view = View::Today;
+      todaySelection = 0;
+      sectionIndex = 0;
+      itemIndex = 0;
+      detailFromToday = false;
+    }
+  }
+  if (syncFailureNotice != SyncNotice::None)
+    syncNotice = syncFailureNotice;
+  else
+    syncNotice = syncCancelled ? SyncNotice::None : SyncNotice::Updated;
+  requestUpdate();
+}
+
+bool PocketActivity::loadReadingItem(const uint8_t index, pocket::ReadingItem& destination) {
+  const pocket::ReadingItem* item = readings.itemAt(index);
+  if (item != nullptr) {
+    destination = *item;
+    return true;
+  }
+  // The manifest is not expanded during a sync: read it from SD, copy one item, release it.
+  pocket::ReadingManifest stored;
+  if (readingCache.loadBest(stored).result != pocket::CacheResult::Success) return false;
+  item = stored.itemAt(index);
+  if (item == nullptr) return false;
+  destination = *item;
+  return true;
+}
+
+namespace {
+
+// The ledger and its text are ~0.7 KB each: heap, not the loop task's stack.
+constexpr size_t READ_RECEIPTS_TEXT_CAPACITY = pocket::READ_RECEIPTS_FILE_BYTES + 1;
+
+void loadReadReceipts(pocket::ReadReceiptLedger& ledger) {
+  if (!Storage.exists(pocket::READ_RECEIPTS_PATH)) return;
+  auto text = makeUniqueNoThrow<char[]>(READ_RECEIPTS_TEXT_CAPACITY);
+  if (!text) {
+    LOG_ERR("PKT", "OOM: read receipts text");
+    return;
+  }
+  const size_t length = Storage.readFileToBuffer(pocket::READ_RECEIPTS_PATH, text.get(), READ_RECEIPTS_TEXT_CAPACITY);
+  ledger.parse(text.get(), length);
+}
+
+void saveReadReceipts(const pocket::ReadReceiptLedger& ledger) {
+  auto text = makeUniqueNoThrow<char[]>(READ_RECEIPTS_TEXT_CAPACITY);
+  if (!text) {
+    LOG_ERR("PKT", "OOM: read receipts text");
+    return;
+  }
+  size_t length = 0;
+  if (!ledger.serialize(text.get(), READ_RECEIPTS_TEXT_CAPACITY, length)) return;
+  if (!Storage.ensureDirectoryExists(pocket::READING_DIRECTORY)) return;
+  HalFile file;
+  if (!Storage.openFileForWrite("PKT", pocket::READ_RECEIPTS_PATH, file)) {
+    LOG_ERR("PKT", "Read receipts not saved");
+    return;
+  }
+  if (file.write(reinterpret_cast<const uint8_t*>(text.get()), length) != length) {
+    LOG_ERR("PKT", "Read receipts short write");
+  }
+  file.flush();
+  file.close();
+}
+
+}  // namespace
+
+void PocketActivity::planReadingWork() {
+  pocket::ReadingManifest stored;
+  if (readingCache.loadBest(stored).result != pocket::CacheResult::Success) return;
+  auto ledger = makeUniqueNoThrow<pocket::ReadReceiptLedger>();
+  if (!ledger) {
+    LOG_ERR("PKT", "OOM: read receipt ledger");
+    return;
+  }
+  loadReadReceipts(*ledger);
+  const uint8_t ledgerSize = ledger->size();
+  ledger->retainOnly(stored);
+  if (ledger->size() != ledgerSize) saveReadReceipts(*ledger);
+
+  pocket::ReadingItemState states[pocket::MAX_READING_ITEMS]{};
+  for (size_t index = 0; index < stored.itemCount; ++index) {
+    const pocket::ReadingItem* item = stored.itemAt(index);
+    if (item == nullptr) continue;
+    states[index].downloaded = pocket::isReadingDownloaded(*item);
+    const int8_t percent = states[index].downloaded ? loadReadingProgressPercent(*item) : READING_PROGRESS_NEW;
+    states[index].progressPercent = percent < 0 ? 0 : static_cast<uint8_t>(percent);
+    states[index].receiptSent = ledger->contains(item->id);
+  }
+  syncPlan.planReadingWork(states, stored.itemCount);
+}
+
+void PocketActivity::recordReadReceipt(const char* id) {
+  auto ledger = makeUniqueNoThrow<pocket::ReadReceiptLedger>();
+  if (!ledger) {
+    LOG_ERR("PKT", "OOM: read receipt ledger");
+    return;
+  }
+  loadReadReceipts(*ledger);
+  if (ledger->add(id)) saveReadReceipts(*ledger);
+}
+
+// A failed step either ends the sync (offline, no memory, pairing rejected, cancelled) or only
+// itself; the last failure is what the header shows when the sync ends.
+void PocketActivity::finishFailedStep(const pocket::PocketClientOutcome& outcome, const bool download,
+                                      const pocket::ReadingDownloadResult downloadResult) {
+  pocket::SyncStepOutcome stepOutcome = pocket::SyncStepOutcome::Failed;
+  if (outcome.result == pocket::PocketClientResult::Unauthorized ||
+      outcome.result == pocket::PocketClientResult::Revoked) {
+    credentialNeedsAttention = true;
+    syncFailureNotice = SyncNotice::PairingNeedsAttention;
+    stepOutcome = pocket::SyncStepOutcome::StopAll;
+  } else if (outcome.result == pocket::PocketClientResult::Cancelled) {
+    syncCancelled = true;
+    stepOutcome = pocket::SyncStepOutcome::StopAll;
+  } else if (download && (downloadResult == pocket::ReadingDownloadResult::HashMismatch ||
+                          downloadResult == pocket::ReadingDownloadResult::LengthMismatch)) {
+    syncFailureNotice = SyncNotice::IntegrityFailure;
+  } else if (outcome.transport == pocket::GatewayTransportResult::LowMemory) {
+    syncFailureNotice = SyncNotice::LowMemory;
+    stepOutcome = pocket::SyncStepOutcome::StopAll;
+  } else if (outcome.transport == pocket::GatewayTransportResult::NoWifi) {
+    syncFailureNotice = SyncNotice::NoWifi;
+    stepOutcome = pocket::SyncStepOutcome::StopAll;
+  } else if (outcome.transport == pocket::GatewayTransportResult::StorageFailure) {
+    syncFailureNotice = SyncNotice::CacheFailure;
+  } else if (outcome.result == pocket::PocketClientResult::InvalidResponse) {
+    syncFailureNotice = SyncNotice::InvalidData;
+  } else {
+    syncFailureNotice = download ? SyncNotice::DownloadFailed : SyncNotice::ServiceUnavailable;
+  }
+  syncPlan.finishCurrent(stepOutcome);
 }
 
 void PocketActivity::workerTrampoline(void* context) { runWorker(static_cast<pocket::BundleWorkerContext*>(context)); }
@@ -255,6 +446,8 @@ void PocketActivity::runReadingWorker(pocket::ReadingWorkerContext* context) {
       context->outcome =
           client.readingManifest(bearer, context->cancelled, context->json, sizeof(context->json), jsonLength);
       context->jsonLength = static_cast<uint16_t>(jsonLength);
+    } else if (context->operation == pocket::ReadingWorkerOperation::ReadReceipt) {
+      context->outcome = client.readingRead(bearer, context->item, context->cancelled);
     } else {
       pocket::PocketReadingFileSink sink(context->item);
       context->outcome = client.readingContent(bearer, context->item, sink, context->cancelled);
@@ -316,15 +509,15 @@ bool PocketActivity::startWorker() {
   return false;
 }
 
-bool PocketActivity::startReadingWorker(const pocket::ReadingWorkerOperation operation) {
-  if (workerRunning || readingWorkerContext != nullptr || !canSync() || view != View::ReadingList) return false;
+bool PocketActivity::startReadingWorker(const pocket::ReadingWorkerOperation operation,
+                                        const pocket::ReadingItem* item) {
+  if (workerRunning || readingWorkerContext != nullptr || !canSync()) return false;
+  if (operation != pocket::ReadingWorkerOperation::Manifest && item == nullptr) return false;
   pocket::ReadingItem selected{};
-  if (operation == pocket::ReadingWorkerOperation::Download) {
-    const auto* item = readings.itemAt(readingIndex);
-    if (item == nullptr) return false;
-    selected = *item;
-  }
+  if (item != nullptr) selected = *item;
+  // Release both expanded documents before the TLS task: they stay durable on SD.
   loadEmptyReadingManifest(readings);
+  pocket::loadEmptySnapshot(snapshot);
   readingWorkerContext = new (std::nothrow) pocket::ReadingWorkerContext();
   if (readingWorkerContext == nullptr) {
     restoreCachedReadings();
@@ -345,7 +538,7 @@ bool PocketActivity::startReadingWorker(const pocket::ReadingWorkerOperation ope
   }
   workerRunning = true;
   workerKind = WorkerKind::Reading;
-  syncNotice = operation == pocket::ReadingWorkerOperation::Manifest ? SyncNotice::Updating : SyncNotice::Downloading;
+  syncNotice = operation == pocket::ReadingWorkerOperation::Download ? SyncNotice::Downloading : SyncNotice::Updating;
   readingWorkerContext->addReference();
   if (xTaskCreate(readingWorkerTrampoline, "PocketReading", 8192, readingWorkerContext, 1, &workerHandle) == pdPASS) {
     requestUpdate();
@@ -375,78 +568,46 @@ void PocketActivity::processWorkerResult() {
   const uint32_t freeHeapBefore = workerContext->freeHeapBefore;
   const uint32_t freeHeapAfter = workerContext->freeHeapAfter;
   const uint32_t minimumFreeHeap = workerContext->minimumFreeHeap;
+  const bool succeeded = outcome.result == pocket::PocketClientResult::Success;
+  pocket::CacheOutcome stored{};
+  const uint16_t jsonLength = workerContext->jsonLength;
+  if (succeeded && !exitAfterCancellation) stored = cache.store(workerContext->json, workerContext->jsonLength);
+  workerContext->releaseReference();
+  workerContext = nullptr;
+  workerHandle = nullptr;
+  workerRunning = false;
+  workerKind = WorkerKind::None;
+
   if (exitAfterCancellation) {
-    workerContext->releaseReference();
-    workerContext = nullptr;
-    workerHandle = nullptr;
-    workerRunning = false;
-    workerKind = WorkerKind::None;
+    syncPlan.clear();
     exitAfterCancellation = false;
     onGoHome(HomeMenuItem::POCKET);
     return;
-  } else if (outcome.result == pocket::PocketClientResult::Success) {
-    const pocket::CacheOutcome stored = cache.store(workerContext->json, workerContext->jsonLength);
-    const uint16_t jsonLength = workerContext->jsonLength;
-    workerContext->releaseReference();
-    workerContext = nullptr;
-    workerHandle = nullptr;
-    workerRunning = false;
-    workerKind = WorkerKind::None;
-    const pocket::CacheOutcome loaded = stored.result == pocket::CacheResult::Success
-                                            ? cache.loadBest(snapshot)
-                                            : pocket::CacheOutcome{stored.result, stored.slot, stored.generation};
-    if (stored.result == pocket::CacheResult::Success && loaded.result == pocket::CacheResult::Success) {
-      view = View::Today;
-      todaySelection = 0;
-      sectionIndex = 0;
-      itemIndex = 0;
-      detailFromToday = false;
-      syncNotice = SyncNotice::Updated;
-      LOG_INF("PKT",
-              "Snapshot sync stored slot=%s generation=%llu items=%u bytes=%u stack_margin=%lu heap=%lu/%lu min=%lu",
+  }
+  if (succeeded) {
+    if (stored.result == pocket::CacheResult::Success) {
+      snapshotUpdated = true;
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Succeeded);
+      LOG_INF("PKT", "Snapshot sync stored slot=%s generation=%llu bytes=%u stack_margin=%lu heap=%lu/%lu min=%lu",
               pocket::cacheSlotName(stored.slot), static_cast<unsigned long long>(stored.generation),
-              static_cast<unsigned>(snapshot.itemCount), static_cast<unsigned>(jsonLength),
-              static_cast<unsigned long>(workerStackMargin), static_cast<unsigned long>(freeHeapBefore),
-              static_cast<unsigned long>(freeHeapAfter), static_cast<unsigned long>(minimumFreeHeap));
+              static_cast<unsigned>(jsonLength), static_cast<unsigned long>(workerStackMargin),
+              static_cast<unsigned long>(freeHeapBefore), static_cast<unsigned long>(freeHeapAfter),
+              static_cast<unsigned long>(minimumFreeHeap));
     } else {
-      restoreCachedSnapshot();
-      syncNotice = SyncNotice::CacheFailure;
-      LOG_ERR("PKT", "Bundle cache update failed store=%s load=%s", pocket::cacheResultName(stored.result),
-              pocket::cacheResultName(loaded.result));
+      syncFailureNotice = SyncNotice::CacheFailure;
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Failed);
+      LOG_ERR("PKT", "Snapshot cache update failed store=%s", pocket::cacheResultName(stored.result));
     }
   } else {
-    workerContext->releaseReference();
-    workerContext = nullptr;
-    workerHandle = nullptr;
-    workerRunning = false;
-    workerKind = WorkerKind::None;
-    restoreCachedSnapshot();
-    if (outcome.result == pocket::PocketClientResult::Unauthorized ||
-        outcome.result == pocket::PocketClientResult::Revoked) {
-      credentialNeedsAttention = true;
-      syncNotice = SyncNotice::PairingNeedsAttention;
-      LOG_INF("PKT", "Bundle sync rejected result=%s http=%d", pocket::pocketClientResultName(outcome.result),
-              static_cast<int>(outcome.httpStatus));
-    } else if (outcome.result == pocket::PocketClientResult::Cancelled) {
-      syncNotice = SyncNotice::None;
-    } else {
-      if (outcome.transport == pocket::GatewayTransportResult::LowMemory)
-        syncNotice = SyncNotice::LowMemory;
-      else if (outcome.transport == pocket::GatewayTransportResult::NoWifi)
-        syncNotice = SyncNotice::NoWifi;
-      else if (outcome.result == pocket::PocketClientResult::InvalidResponse)
-        syncNotice = SyncNotice::InvalidData;
-      else
-        syncNotice = SyncNotice::ServiceUnavailable;
-      LOG_ERR("PKT",
-              "Bundle sync failed result=%s transport=%s http=%d elapsed=%lu stack_margin=%lu heap=%lu/%lu min=%lu",
-              pocket::pocketClientResultName(outcome.result), pocket::gatewayTransportResultName(outcome.transport),
-              static_cast<int>(outcome.httpStatus), static_cast<unsigned long>(outcome.elapsedMs),
-              static_cast<unsigned long>(workerStackMargin), static_cast<unsigned long>(freeHeapBefore),
-              static_cast<unsigned long>(freeHeapAfter), static_cast<unsigned long>(minimumFreeHeap));
-    }
+    LOG_ERR("PKT",
+            "Snapshot sync failed result=%s transport=%s http=%d elapsed=%lu stack_margin=%lu heap=%lu/%lu min=%lu",
+            pocket::pocketClientResultName(outcome.result), pocket::gatewayTransportResultName(outcome.transport),
+            static_cast<int>(outcome.httpStatus), static_cast<unsigned long>(outcome.elapsedMs),
+            static_cast<unsigned long>(workerStackMargin), static_cast<unsigned long>(freeHeapBefore),
+            static_cast<unsigned long>(freeHeapAfter), static_cast<unsigned long>(minimumFreeHeap));
+    finishFailedStep(outcome, false, pocket::ReadingDownloadResult::Pending);
   }
-  requestUpdate();
+  runNextSyncStep();
 }
 
 void PocketActivity::processReadingWorkerResult() {
@@ -457,99 +618,76 @@ void PocketActivity::processReadingWorkerResult() {
   const pocket::PocketClientOutcome outcome = readingWorkerContext->outcome;
   const pocket::ReadingWorkerOperation operation = readingWorkerContext->operation;
   const pocket::ReadingDownloadResult downloadResult = readingWorkerContext->downloadResult;
+  char itemId[pocket::MAX_READING_ID_BYTES + 1];
+  std::snprintf(itemId, sizeof(itemId), "%s", readingWorkerContext->item.id);
   workerStackMargin = readingWorkerContext->stackMargin;
   const uint32_t freeHeapBefore = readingWorkerContext->freeHeapBefore;
   const uint32_t freeHeapAfter = readingWorkerContext->freeHeapAfter;
   const uint32_t minimumFreeHeap = readingWorkerContext->minimumFreeHeap;
-
-  if (exitAfterCancellation) {
-    readingWorkerContext->releaseReference();
-    readingWorkerContext = nullptr;
-    workerHandle = nullptr;
-    workerRunning = false;
-    workerKind = WorkerKind::None;
-    exitAfterCancellation = false;
-    onGoHome(HomeMenuItem::POCKET);
-    return;
+  const bool succeeded = outcome.result == pocket::PocketClientResult::Success;
+  const uint16_t jsonLength = readingWorkerContext->jsonLength;
+  pocket::CacheOutcome stored{};
+  if (operation == pocket::ReadingWorkerOperation::Manifest && succeeded && !exitAfterCancellation) {
+    stored = readingCache.store(readingWorkerContext->json, readingWorkerContext->jsonLength);
   }
-
-  if (operation == pocket::ReadingWorkerOperation::Manifest && outcome.result == pocket::PocketClientResult::Success) {
-    const pocket::CacheOutcome stored =
-        readingCache.store(readingWorkerContext->json, readingWorkerContext->jsonLength);
-    const uint16_t jsonLength = readingWorkerContext->jsonLength;
-    readingWorkerContext->releaseReference();
-    readingWorkerContext = nullptr;
-    workerHandle = nullptr;
-    workerRunning = false;
-    workerKind = WorkerKind::None;
-    const pocket::CacheOutcome loaded = stored.result == pocket::CacheResult::Success
-                                            ? readingCache.loadBest(readings)
-                                            : pocket::CacheOutcome{stored.result, stored.slot, stored.generation};
-    if (stored.result == pocket::CacheResult::Success && loaded.result == pocket::CacheResult::Success) {
-      if (readingIndex >= readings.itemCount) readingIndex = readings.itemCount == 0 ? 0 : readings.itemCount - 1;
-      refreshReadingLocalState();
-      syncNotice = SyncNotice::Updated;
-      LOG_INF("PKT",
-              "Reading manifest stored slot=%s generation=%llu items=%u bytes=%u stack_margin=%lu heap=%lu/%lu "
-              "min=%lu",
-              pocket::cacheSlotName(stored.slot), static_cast<unsigned long long>(stored.generation),
-              static_cast<unsigned>(readings.itemCount), static_cast<unsigned>(jsonLength),
-              static_cast<unsigned long>(workerStackMargin), static_cast<unsigned long>(freeHeapBefore),
-              static_cast<unsigned long>(freeHeapAfter), static_cast<unsigned long>(minimumFreeHeap));
-    } else {
-      restoreCachedReadings();
-      syncNotice = SyncNotice::CacheFailure;
-      LOG_ERR("PKT", "Reading manifest cache failed store=%s load=%s", pocket::cacheResultName(stored.result),
-              pocket::cacheResultName(loaded.result));
-    }
-    requestUpdate();
-    return;
-  }
-
-  if (operation == pocket::ReadingWorkerOperation::Download && outcome.result == pocket::PocketClientResult::Success &&
-      downloadResult == pocket::ReadingDownloadResult::Success) {
-    char downloadedPath[sizeof(readingWorkerContext->downloadedPath)];
-    std::snprintf(downloadedPath, sizeof(downloadedPath), "%s", readingWorkerContext->downloadedPath);
-    readingWorkerContext->releaseReference();
-    readingWorkerContext = nullptr;
-    workerHandle = nullptr;
-    workerRunning = false;
-    workerKind = WorkerKind::None;
-    LOG_INF("PKT", "Reading download verified stack_margin=%lu heap=%lu/%lu min=%lu",
-            static_cast<unsigned long>(workerStackMargin), static_cast<unsigned long>(freeHeapBefore),
-            static_cast<unsigned long>(freeHeapAfter), static_cast<unsigned long>(minimumFreeHeap));
-    activityManager.goToReader(downloadedPath);
-    return;
-  }
-
+  char downloadedPath[sizeof(readingWorkerContext->downloadedPath)];
+  std::snprintf(downloadedPath, sizeof(downloadedPath), "%s", readingWorkerContext->downloadedPath);
   readingWorkerContext->releaseReference();
   readingWorkerContext = nullptr;
   workerHandle = nullptr;
   workerRunning = false;
   workerKind = WorkerKind::None;
-  restoreCachedReadings();
-  if (outcome.result == pocket::PocketClientResult::Unauthorized ||
-      outcome.result == pocket::PocketClientResult::Revoked) {
-    credentialNeedsAttention = true;
-    syncNotice = SyncNotice::PairingNeedsAttention;
-  } else if (outcome.result == pocket::PocketClientResult::Cancelled) {
-    syncNotice = SyncNotice::None;
-  } else if (operation == pocket::ReadingWorkerOperation::Download &&
-             (downloadResult == pocket::ReadingDownloadResult::HashMismatch ||
-              downloadResult == pocket::ReadingDownloadResult::LengthMismatch)) {
-    syncNotice = SyncNotice::IntegrityFailure;
-  } else if (outcome.transport == pocket::GatewayTransportResult::LowMemory) {
-    syncNotice = SyncNotice::LowMemory;
-  } else if (outcome.transport == pocket::GatewayTransportResult::NoWifi) {
-    syncNotice = SyncNotice::NoWifi;
-  } else if (outcome.transport == pocket::GatewayTransportResult::StorageFailure) {
-    syncNotice = SyncNotice::CacheFailure;
-  } else if (outcome.result == pocket::PocketClientResult::InvalidResponse) {
-    syncNotice = SyncNotice::InvalidData;
-  } else {
-    syncNotice = operation == pocket::ReadingWorkerOperation::Download ? SyncNotice::DownloadFailed
-                                                                       : SyncNotice::ServiceUnavailable;
+
+  if (exitAfterCancellation) {
+    syncPlan.clear();
+    exitAfterCancellation = false;
+    onGoHome(HomeMenuItem::POCKET);
+    return;
   }
+
+  if (operation == pocket::ReadingWorkerOperation::Manifest && succeeded) {
+    if (stored.result == pocket::CacheResult::Success) {
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Succeeded);
+      planReadingWork();
+      LOG_INF("PKT", "Reading manifest stored slot=%s generation=%llu bytes=%u stack_margin=%lu heap=%lu/%lu min=%lu",
+              pocket::cacheSlotName(stored.slot), static_cast<unsigned long long>(stored.generation),
+              static_cast<unsigned>(jsonLength), static_cast<unsigned long>(workerStackMargin),
+              static_cast<unsigned long>(freeHeapBefore), static_cast<unsigned long>(freeHeapAfter),
+              static_cast<unsigned long>(minimumFreeHeap));
+    } else {
+      syncFailureNotice = SyncNotice::CacheFailure;
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Failed);
+      LOG_ERR("PKT", "Reading manifest cache failed store=%s", pocket::cacheResultName(stored.result));
+    }
+    runNextSyncStep();
+    return;
+  }
+
+  if (operation == pocket::ReadingWorkerOperation::Download && succeeded &&
+      downloadResult == pocket::ReadingDownloadResult::Success) {
+    LOG_INF("PKT", "Reading download verified stack_margin=%lu heap=%lu/%lu min=%lu",
+            static_cast<unsigned long>(workerStackMargin), static_cast<unsigned long>(freeHeapBefore),
+            static_cast<unsigned long>(freeHeapAfter), static_cast<unsigned long>(minimumFreeHeap));
+    if (openAfterDownload) {
+      syncPlan.clear();
+      activityManager.goToReader(downloadedPath);
+      return;
+    }
+    syncPlan.finishCurrent(pocket::SyncStepOutcome::Succeeded);
+    runNextSyncStep();
+    return;
+  }
+
+  // Hari answers 404 when the item is already gone (removed after an earlier receipt).
+  const bool receiptDone = operation == pocket::ReadingWorkerOperation::ReadReceipt &&
+                           (succeeded || (outcome.httpStatus == 404 && std::strcmp(outcome.error, "not_found") == 0));
+  if (receiptDone) {
+    recordReadReceipt(itemId);
+    syncPlan.finishCurrent(pocket::SyncStepOutcome::Succeeded);
+    runNextSyncStep();
+    return;
+  }
+
   LOG_ERR("PKT",
           "Reading operation failed op=%u result=%s transport=%s download=%s http=%d stack_margin=%lu "
           "heap=%lu/%lu min=%lu",
@@ -558,7 +696,8 @@ void PocketActivity::processReadingWorkerResult() {
           static_cast<int>(outcome.httpStatus), static_cast<unsigned long>(workerStackMargin),
           static_cast<unsigned long>(freeHeapBefore), static_cast<unsigned long>(freeHeapAfter),
           static_cast<unsigned long>(minimumFreeHeap));
-  requestUpdate();
+  finishFailedStep(outcome, operation == pocket::ReadingWorkerOperation::Download, downloadResult);
+  runNextSyncStep();
 }
 
 void PocketActivity::restoreCachedSnapshot() {
@@ -614,7 +753,7 @@ void PocketActivity::loop() {
 
   if (autoSyncPending && initialRenderComplete) {
     autoSyncPending = false;
-    startWorker();
+    beginSync(PendingNetworkAction::FullSync);
     return;
   }
 
