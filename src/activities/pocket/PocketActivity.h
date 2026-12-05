@@ -31,8 +31,9 @@ class PocketActivity final : public Activity {
   };
   enum class View : uint8_t { Today, Sections, Section, Detail, ReadingList };
   enum class TodaySlot : uint8_t { NextMeeting, TopPriority, Waiting, Owe, Count };
-  enum class PendingNetworkAction : uint8_t { None, Snapshot, ReadingManifest, ReadingDownload };
+  enum class PendingNetworkAction : uint8_t { None, FullSync, ReadingManifest, ReadingDownload };
   enum class WorkerKind : uint8_t { None, Snapshot, Reading };
+  enum class SyncContinuation : uint8_t { None, Readings, Snapshot };
 
   pocket::PocketSdCacheStorage cacheStorage;
   pocket::PocketSnapshotCache cache{cacheStorage};
@@ -54,6 +55,7 @@ class PocketActivity final : public Activity {
   bool detailFromToday = false;
   bool sectionFromToday = false;
   WorkerKind workerKind = WorkerKind::None;
+  SyncContinuation syncContinuation = SyncContinuation::None;
   PendingNetworkAction pendingNetworkAction = PendingNetworkAction::None;
   uint32_t workerStackMargin = 0;
   View view = View::Today;
@@ -88,8 +90,9 @@ class PocketActivity final : public Activity {
   void requestReadingDownload();
   void requestNetworkAction(PendingNetworkAction action);
   void onWifiSelectionComplete(bool connected);
-  bool startWorker();
-  bool startReadingWorker(pocket::ReadingWorkerOperation operation);
+  bool startWorker(SyncContinuation continuation);
+  bool startReadingWorker(pocket::ReadingWorkerOperation operation,
+                          SyncContinuation continuation = SyncContinuation::None);
   void processWorkerResult();
   void processReadingWorkerResult();
   void cancelWorkerAndExit();
