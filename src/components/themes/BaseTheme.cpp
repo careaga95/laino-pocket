@@ -678,8 +678,8 @@ void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const int scrollBarHeight = std::max(10, scrollAreaHeight * pageItems / buttonCount);
     const int scrollBarY = rect.y + BaseMetrics::values.verticalSpacing +
                            currentPage * (scrollAreaHeight - scrollBarHeight) / (pageCount - 1);
-    const int scrollBarX = rect.x + rect.width - BaseMetrics::values.scrollBarRightOffset -
-                           BaseMetrics::values.scrollBarWidth;
+    const int scrollBarX =
+        rect.x + rect.width - BaseMetrics::values.scrollBarRightOffset - BaseMetrics::values.scrollBarWidth;
     renderer.fillRect(scrollBarX, scrollBarY, BaseMetrics::values.scrollBarWidth, scrollBarHeight);
   }
 

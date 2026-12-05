@@ -16,7 +16,7 @@ add_executable(PocketPairingTest
 
 target_include_directories(PocketPairingTest PRIVATE
   ${REPO_ROOT}/src/activities/pocket
-  ${REPO_ROOT}/.pio/libdeps/gh_release/ArduinoJson/src
+  ${ARDUINOJSON_INCLUDE_DIR}
 )
 
 target_link_libraries(PocketPairingTest PRIVATE
@@ -61,7 +61,7 @@ add_executable(PocketPairingPreflight
 )
 target_include_directories(PocketPairingPreflight PRIVATE
   ${REPO_ROOT}/src/activities/pocket
-  ${REPO_ROOT}/.pio/libdeps/gh_release/ArduinoJson/src
+  ${ARDUINOJSON_INCLUDE_DIR}
 )
 target_link_libraries(PocketPairingPreflight PRIVATE
   crosspoint_test_common

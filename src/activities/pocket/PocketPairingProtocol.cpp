@@ -474,8 +474,7 @@ JsonParseResult parsePairingFinalizeResponse(const char* json, const std::size_t
   if (result != JsonParseResult::Success) return result;
   if (fields != 0x1f || protocol != PAIRING_PROTOCOL_VERSION || std::strcmp(tokenType, "Bearer") != 0 ||
       std::strcmp(scope, POCKET_SCOPE) != 0 ||
-      !isBase64Url256(scratch->accessToken, std::strlen(scratch->accessToken)) ||
-      !validUuidText(scratch->deviceId)) {
+      !isBase64Url256(scratch->accessToken, std::strlen(scratch->accessToken)) || !validUuidText(scratch->deviceId)) {
     return JsonParseResult::InvalidSchema;
   }
   response = scratch.value;
@@ -674,8 +673,8 @@ void PairingMachine::verificationStarted() { currentState = PairingState::Verify
 void PairingMachine::verifyNetworkFailed() { currentState = PairingState::PairedUnverified; }
 void PairingMachine::verifyRevoked() { currentState = PairingState::RevokedNotice; }
 void PairingMachine::beginUnpair() {
-  unpairReturnState = currentState == PairingState::PairedUnverified ? PairingState::PairedUnverified
-                                                                    : PairingState::Paired;
+  unpairReturnState =
+      currentState == PairingState::PairedUnverified ? PairingState::PairedUnverified : PairingState::Paired;
   currentState = PairingState::UnpairConfirm;
 }
 void PairingMachine::confirmUnpair() {
@@ -696,9 +695,9 @@ void PairingMachine::cancellationFinished() { currentState = PairingState::Cance
 
 RevocationPersistenceState RevocationPersistenceCoordinator::recordInitial(const bool tombstoneSaved,
                                                                            const bool clearSucceeded) {
-  current = tombstoneSaved ? RevocationPersistenceState::TombstoneSaved
-                           : clearSucceeded ? RevocationPersistenceState::KeyCleared
-                                            : RevocationPersistenceState::ClearPending;
+  current = tombstoneSaved   ? RevocationPersistenceState::TombstoneSaved
+            : clearSucceeded ? RevocationPersistenceState::KeyCleared
+                             : RevocationPersistenceState::ClearPending;
   return current;
 }
 

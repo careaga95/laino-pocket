@@ -104,20 +104,18 @@ void PocketPairingActivity::runWorker(pocket::PairingWorkerContext* context) {
     pocket::PairingClient client(gateway);
     switch (context->operation) {
       case pocket::WorkerOperation::Start:
-        context->outcome =
-            client.start(pocket::COMPILED_PAIRING_IDENTITY, context->cancelled, context->startResponse);
+        context->outcome = client.start(pocket::COMPILED_PAIRING_IDENTITY, context->cancelled, context->startResponse);
         break;
       case pocket::WorkerOperation::Poll:
-        context->outcome =
-            client.poll(context->startResponse.deviceCode, context->cancelled, context->pollResponse);
+        context->outcome = client.poll(context->startResponse.deviceCode, context->cancelled, context->pollResponse);
         break;
       case pocket::WorkerOperation::Finalize:
         context->outcome = client.finalize(context->startResponse.deviceCode, context->finalizeConfirm,
                                            context->cancelled, context->finalizeResponse);
         break;
       case pocket::WorkerOperation::Reject:
-        context->outcome = client.finalize(context->startResponse.deviceCode, false, context->cancelled,
-                                           context->finalizeResponse);
+        context->outcome =
+            client.finalize(context->startResponse.deviceCode, false, context->cancelled, context->finalizeResponse);
         break;
       case pocket::WorkerOperation::Verify:
       case pocket::WorkerOperation::DeleteSelf: {
@@ -194,7 +192,7 @@ void PocketPairingActivity::handleWorkerLaunchFailure(const pocket::WorkerOperat
   } else {
     retryOperation = operation == pocket::WorkerOperation::Poll       ? RetryOperation::Poll
                      : operation == pocket::WorkerOperation::Finalize ? RetryOperation::Finalize
-                                                              : RetryOperation::Start;
+                                                                      : RetryOperation::Start;
     machine.startFailed();
   }
   requestUpdate();
@@ -322,8 +320,7 @@ void PocketPairingActivity::processWorkerResult() {
   workerOperation = pocket::WorkerOperation::None;
 
   if (workerOutcome.localValidation != pocket::LocalValidationField::None) {
-    LOG_INF("PAIR", "local_validation=%s",
-            pocket::localValidationFieldName(workerOutcome.localValidation));
+    LOG_INF("PAIR", "local_validation=%s", pocket::localValidationFieldName(workerOutcome.localValidation));
   } else {
     LOG_INF("PAIR", "op=%s result=%s http=%d transport=%s elapsed=%lu error=%ld stack_free=%lu",
             workerOperationName(completed), pocket::pocketClientResultName(workerOutcome.result),
@@ -515,7 +512,7 @@ void PocketPairingActivity::handleConfirm() {
           machine.resetUnpaired();
         }
       } else if (storageOperation == StorageOperation::SaveCredential && credentialPresent &&
-          credentialStore.save(credential)) {
+                 credentialStore.save(credential)) {
         storageOperation = StorageOperation::None;
         machine.credentialSaved(true);
         requestOperationWithWifi(pocket::WorkerOperation::Verify);
@@ -630,8 +627,7 @@ void PocketPairingActivity::drawStateBody(const int midY) {
         renderer.drawCenteredText(UI_12_FONT_ID, midY - 15, tr(STR_POCKET_UNPAIR_LOCAL_ONLY_DONE), true,
                                   EpdFontFamily::BOLD);
       } else {
-        renderer.drawCenteredText(UI_12_FONT_ID, midY - 15, tr(STR_POCKET_NOT_PAIRED), true,
-                                  EpdFontFamily::BOLD);
+        renderer.drawCenteredText(UI_12_FONT_ID, midY - 15, tr(STR_POCKET_NOT_PAIRED), true, EpdFontFamily::BOLD);
       }
       renderer.drawCenteredText(UI_10_FONT_ID, midY + 20, tr(STR_POCKET_PAIR_DEVICE));
       break;
@@ -711,9 +707,9 @@ void PocketPairingActivity::drawStateBody(const int midY) {
       break;
     case pocket::PairingState::ErrorRetry:
       renderer.drawCenteredText(UI_12_FONT_ID, midY - 20, tr(STR_POCKET_SERVICE_ERROR), true, EpdFontFamily::BOLD);
-      renderer.drawCenteredText(UI_10_FONT_ID, midY + 20,
-                                offerLocalOnlyUnpair ? tr(STR_POCKET_UNPAIR_LOCAL_ONLY_WARNING)
-                                                     : tr(STR_POCKET_RETRY_HINT));
+      renderer.drawCenteredText(
+          UI_10_FONT_ID, midY + 20,
+          offerLocalOnlyUnpair ? tr(STR_POCKET_UNPAIR_LOCAL_ONLY_WARNING) : tr(STR_POCKET_RETRY_HINT));
       break;
     case pocket::PairingState::RestartRequired:
       renderer.drawCenteredText(UI_12_FONT_ID, midY - 25, tr(STR_POCKET_RESTART_REQUIRED), true, EpdFontFamily::BOLD);

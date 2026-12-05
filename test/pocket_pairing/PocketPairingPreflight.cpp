@@ -36,8 +36,7 @@ int emitPayload() {
   pocket::PairingClient client(transport);
   pocket::PairingStartResponse response{};
   std::atomic<bool> cancelled{false};
-  const pocket::PocketClientOutcome outcome =
-      client.start(pocket::COMPILED_PAIRING_IDENTITY, cancelled, response);
+  const pocket::PocketClientOutcome outcome = client.start(pocket::COMPILED_PAIRING_IDENTITY, cancelled, response);
   if (outcome.result != pocket::PocketClientResult::Success || transport.calls != 1 || transport.body.empty()) {
     return 1;
   }

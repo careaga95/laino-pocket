@@ -21,8 +21,8 @@ struct PairingIdentity {
 };
 
 constexpr bool isPocketBuildIdentifierCharacter(const char value) {
-  return (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z') ||
-         (value >= '0' && value <= '9') || value == '.' || value == '+' || value == '-' || value == '_';
+  return (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9') ||
+         value == '.' || value == '+' || value == '-' || value == '_';
 }
 
 template <std::size_t Size>
