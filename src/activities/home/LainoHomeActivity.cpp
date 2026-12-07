@@ -13,10 +13,6 @@
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
-#include "activities/pocket/PocketReadingCache.h"
-#include "activities/pocket/PocketReadingDownload.h"
-#include "activities/pocket/PocketSdCacheStorage.h"
-#include "activities/pocket/PocketSnapshotCache.h"
 #include "components/UITheme.h"
 #include "components/icons/book.h"
 #include "components/icons/laino_mark.h"
@@ -59,55 +55,11 @@ const uint8_t* iconFor(const LainoHomeActivity::Item item) {
 
 void LainoHomeActivity::onEnter() {
   Activity::onEnter();
-  loadSummary();
+  laino::loadTodaySummary(summary);
   loadContinueReading();
   buildItems();
   selected = 0;
   requestUpdate();
-}
-
-void LainoHomeActivity::loadSummary() {
-  summary = {};
-  pocket::PocketSdCacheStorage storage;
-  {
-    // Transient: the expanded snapshot is released before Home renders.
-    auto snapshot = makeUniqueNoThrow<pocket::PocketSnapshot>();
-    pocket::PocketSnapshotCache cache{storage};
-    if (snapshot && cache.loadBest(*snapshot).result == pocket::CacheResult::Success && !snapshot->fixture) {
-      summary.synced = true;
-      if (const auto* next = snapshot->nextMeeting()) {
-        copyText(summary.next, sizeof(summary.next), next->title);
-        copyText(summary.nextDetail, sizeof(summary.nextDetail), next->subtitle);
-      }
-      if (const auto* priority = snapshot->priorityAt(0)) {
-        copyText(summary.priority, sizeof(summary.priority), priority->title);
-      }
-      for (size_t index = 0; index < snapshot->sectionCount; ++index) {
-        const auto* section = snapshot->sectionAt(index);
-        if (section == nullptr) continue;
-        if (section->id == pocket::SnapshotSectionId::Agenda) summary.agenda = section->total;
-        if (section->id == pocket::SnapshotSectionId::Tasks) summary.tasks = section->total;
-        if (section->id == pocket::SnapshotSectionId::Waiting) summary.waiting = section->total;
-      }
-    } else if (!snapshot) {
-      LOG_ERR("LHOME", "OOM: snapshot summary");
-    }
-  }
-  {
-    pocket::ReadingManifest manifest;
-    pocket::PocketReadingCache cache{storage};
-    if (cache.loadBest(manifest).result == pocket::CacheResult::Success) {
-      summary.hasReadings = manifest.itemCount > 0;
-      for (size_t index = 0; index < manifest.itemCount; ++index) {
-        const auto* item = manifest.itemAt(index);
-        if (item == nullptr) continue;
-        if (pocket::isReadingDownloaded(*item))
-          ++summary.readingsLocal;
-        else
-          ++summary.readingsMissing;
-      }
-    }
-  }
 }
 
 void LainoHomeActivity::loadContinueReading() {
@@ -289,9 +241,9 @@ void LainoHomeActivity::renderToday(const int x, const int y, const int width) c
   }
   renderer.drawLine(textX, y + 76, x + width - 14, y + 76);
   renderer.drawText(SMALL_FONT_ID, textX, y + 84, tr(STR_LAINO_TODAY_PRIORITY), true, EpdFontFamily::BOLD);
-  if (summary.priority[0] != '\0') {
+  if (summary.priorityCount > 0) {
     renderer.drawText(UI_10_FONT_ID, textX, y + 102,
-                      renderer.truncatedText(UI_10_FONT_ID, summary.priority, textWidth).c_str(), true,
+                      renderer.truncatedText(UI_10_FONT_ID, summary.priorities[0], textWidth).c_str(), true,
                       EpdFontFamily::BOLD);
   }
 }
@@ -341,7 +293,7 @@ void LainoHomeActivity::drawTile(const int x, const int y, const int width, cons
   char detail[80];
   itemDetail(item, detail, sizeof(detail));
   if (item == Item::Hari && summary.next[0] != '\0') {
-    std::snprintf(detail, sizeof(detail), "%s · %s", summary.next, summary.priority);
+    std::snprintf(detail, sizeof(detail), "%s · %s", summary.next, summary.priorities[0]);
   }
   renderer.drawText(SMALL_FONT_ID, x + 12, y + 40, renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(),
                     !isSelected);
