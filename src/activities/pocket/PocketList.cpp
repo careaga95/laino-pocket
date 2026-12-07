@@ -37,7 +37,11 @@ void drawList(const GfxRenderer& renderer, const Rect& rect, const int itemCount
   if ((itemCount + pageItems - 1) / pageItems > 1) drawPageArrows(renderer, rect);
 
   const int selected = std::clamp(selectedIndex, 0, itemCount - 1);
-  renderer.fillRect(rect.x, rect.y + selected % pageItems * rowHeight - 2, rect.width, rowHeight);
+  const int selectedY = rect.y + selected % pageItems * rowHeight - 2;
+  if (metrics.listRowRadius > 0)
+    renderer.fillRoundedRect(rect.x, selectedY, rect.width, rowHeight, metrics.listRowRadius, Color::Black);
+  else
+    renderer.fillRect(rect.x, selectedY, rect.width, rowHeight);
   const int textX = rect.x + metrics.contentSidePadding;
   const int contentWidth = std::max(0, rect.width - 5 - metrics.contentSidePadding * 2);
   const int pageStart = selected / pageItems * pageItems;
