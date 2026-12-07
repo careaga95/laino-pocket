@@ -1,11 +1,9 @@
 """
-PlatformIO pre-build script: inject build identifiers for the default (dev)
-environment.
+PlatformIO pre-build script: inject git branch and short SHA into
+CROSSPOINT_VERSION for development environments.
 
-The user-facing CROSSPOINT_VERSION keeps the descriptive branch suffix. Pocket
-pairing uses the separate, bounded POCKET_FIRMWARE_ID (for example,
-1.4.1+05c6cf8) because the wire contract permits at most 32 ASCII characters.
-Release environments are unaffected; they set both values in the ini.
+Results in a version string like:  1.1.0-dev-feat-kosync-xpath-05c6cf8
+Release environments are unaffected; they set CROSSPOINT_VERSION in the ini.
 """
 
 import configparser
@@ -71,7 +69,7 @@ def get_base_version(project_dir):
         warn(f'platformio.ini not found at {ini_path}; base version will be "0.0.0"')
         return '0.0.0'
     config = configparser.ConfigParser()
-    config.read(ini_path)
+    config.read(ini_path, encoding='utf-8')
     if not config.has_option('crosspoint', 'version'):
         warn('No [crosspoint] version in platformio.ini; base version will be "0.0.0"')
         return '0.0.0'
@@ -79,9 +77,9 @@ def get_base_version(project_dir):
 
 
 def inject_version(env):
-    # Only applies to the dev (default) environment; release envs set the
+    # Only applies to development environments; release envs set the
     # version via build_flags in platformio.ini and are unaffected.
-    if env['PIOENV'] != 'default':
+    if env['PIOENV'] not in ('default', 'sticky'):
         return
 
     project_dir = env['PROJECT_DIR']
@@ -89,19 +87,25 @@ def inject_version(env):
     branch = get_git_branch(project_dir)
     short_sha = get_git_short_sha(project_dir)
     version_string = f'{base_version}-dev-{branch}-{short_sha}'
+    # Pocket pairing sends a bounded firmware id: at most 32 ASCII characters.
     pocket_firmware_id = f'{base_version}+{short_sha}'
+    if short_sha == 'unknown' or not pocket_firmware_id.isascii() or len(pocket_firmware_id) > 32 or \
+            any(c.isspace() for c in pocket_firmware_id):
+        raise RuntimeError(f'Invalid Pocket firmware ID: {pocket_firmware_id!r}')
 
-    if short_sha == 'unknown':
-        raise RuntimeError('Pocket firmware ID requires an exact Git commit')
-    if not pocket_firmware_id.isascii() or len(pocket_firmware_id) > 32:
-        raise RuntimeError('Pocket firmware ID must be at most 32 ASCII characters')
-    if any(c.isspace() for c in pocket_firmware_id):
-        raise RuntimeError('Pocket firmware ID must not contain whitespace')
+    def add_version(build_env, node):
+        # Only these translation units depend on Git metadata. Keep library and
+        # reader objects reusable when the branch or commit changes.
+        contents = node.srcnode().get_contents()
+        in_pocket = 'activities/pocket' in str(node.srcnode()).replace('\\', '/')
+        if b'CROSSPOINT_VERSION' not in contents and b'PocketActivity.h' not in contents and not in_pocket:
+            return node
+        version_env = build_env.Clone()
+        version_env.Append(CPPDEFINES=[('CROSSPOINT_VERSION', f'\\"{version_string}\\"'),
+                                       ('POCKET_FIRMWARE_ID', f'\\"{pocket_firmware_id}\\"')])
+        return version_env.Object(node)
 
-    env.Append(CPPDEFINES=[
-        ('CROSSPOINT_VERSION', f'\\"{version_string}\\"'),
-        ('POCKET_FIRMWARE_ID', f'\\"{pocket_firmware_id}\\"'),
-    ])
+    env.AddBuildMiddleware(add_version)
     print(f'CrossPoint build version: {version_string}')
     print(f'Pocket firmware ID: {pocket_firmware_id}')
 
@@ -114,7 +118,9 @@ try:
     inject_version(env)     # noqa: F821  # type: ignore[name-defined]
 except NameError:
     class _Env(dict):
-        def Append(self, **_): pass
+        def AddBuildMiddleware(self, _):
+            # Validation mode only reports the computed version.
+            return None
 
     _project_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     inject_version(_Env({'PIOENV': 'default', 'PROJECT_DIR': _project_dir}))
