@@ -22,6 +22,7 @@
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
+#include "home/LainoHomeActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -353,8 +354,9 @@ void ActivityManager::goToSleep(bool fromTimeout) {
   loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
 }
 
-void ActivityManager::goToPocket() {
-  auto activity = makeUniqueNoThrow<PocketActivity>(renderer, mappedInput);
+void ActivityManager::goToPocket(const bool readings) {
+  auto activity = makeUniqueNoThrow<PocketActivity>(
+      renderer, mappedInput, readings ? PocketActivity::Entry::Readings : PocketActivity::Entry::Today);
   if (!activity) {
     LOG_ERR("ACT", "OOM: PocketActivity");
     return;
@@ -384,6 +386,14 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
     } else if (activityName == "Settings" || activityName == "SettingsList") {
       initialMenuItem = HomeMenuItem::SETTINGS_MENU;
     }
+  }
+  if (SETTINGS.uiTheme == CrossPointSettings::LAINO) {
+    auto home = makeUniqueNoThrow<LainoHomeActivity>(renderer, mappedInput);
+    if (home) {
+      replaceActivity(std::move(home));
+      return;
+    }
+    LOG_ERR("ACT", "OOM: LainoHomeActivity");
   }
   replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, cleanInitialRefresh));
 }

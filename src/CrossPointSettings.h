@@ -354,6 +354,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t longPressMenuFunction = LP_MENU_DISABLED;
   // UI Theme
   uint8_t uiTheme = LAINO;
+  // Laino Home layout (Laino theme only): 0 = list, 1 = mosaic.
+  enum LAINO_HOME_LAYOUT { LAINO_HOME_LIST = 0, LAINO_HOME_MOSAIC = 1 };
+  uint8_t lainoHomeLayout = LAINO_HOME_LIST;
   // Sunlight fading compensation
   uint8_t fadingFix = 0;
   // Power button return from footnotes (1 = enabled, 0 = disabled)

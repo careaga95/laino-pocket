@@ -98,6 +98,7 @@ void PocketActivity::onEnter() {
   syncPlan.clear();
   initialRenderComplete = false;
   reloadCredential();
+  if (entry == Entry::Readings) openReadings();
   autoSyncPending = canSync() && wifiConnected() && refreshDue();
   requestUpdate();
 }
@@ -984,7 +985,9 @@ void PocketActivity::openSelectedReading() {
 
 void PocketActivity::goBack() {
   syncNotice = SyncNotice::None;
-  if (view == View::ReadingList) {
+  if (view == View::ReadingList && entry == Entry::Readings) {
+    onGoHome(HomeMenuItem::POCKET);
+  } else if (view == View::ReadingList) {
     pocket::loadEmptyReadingManifest(readings);
     restoreCachedSnapshot();
     sectionIndex = snapshot.sectionCount;

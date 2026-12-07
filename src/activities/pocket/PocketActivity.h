@@ -17,6 +17,11 @@
 struct Rect;
 
 class PocketActivity final : public Activity {
+ public:
+  // Where Pocket opens; Back from that view returns to Home.
+  enum class Entry : uint8_t { Today, Readings };
+
+ private:
   enum class SyncNotice : uint8_t {
     None,
     Updating,
@@ -58,6 +63,7 @@ class PocketActivity final : public Activity {
   WorkerKind workerKind = WorkerKind::None;
   PendingNetworkAction pendingNetworkAction = PendingNetworkAction::None;
   pocket::SyncPlan syncPlan;
+  Entry entry = Entry::Today;
   SyncNotice syncFailureNotice = SyncNotice::None;
   bool syncCancelled = false;
   bool snapshotUpdated = false;
@@ -72,8 +78,8 @@ class PocketActivity final : public Activity {
   int8_t readingProgressPercent[pocket::MAX_READING_ITEMS]{};
 
  public:
-  explicit PocketActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-      : Activity("Pocket", renderer, mappedInput) {}
+  explicit PocketActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Entry entry = Entry::Today)
+      : Activity("Pocket", renderer, mappedInput), entry(entry) {}
   ~PocketActivity() override;
 
   void onEnter() override;
