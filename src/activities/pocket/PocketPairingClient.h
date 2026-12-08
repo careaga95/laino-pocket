@@ -127,6 +127,8 @@ class PairingClient {
                                       std::size_t jsonCapacity, std::size_t& jsonLength);
   PocketClientOutcome readingContent(const char* bearer, const ReadingItem& item, GatewayBodySink& sink,
                                      const std::atomic<bool>& cancelled);
+  // Reports a finished item; Hari marks it read or removes it per the owner's setting.
+  PocketClientOutcome readingRead(const char* bearer, const ReadingItem& item, const std::atomic<bool>& cancelled);
 
  private:
   PocketGatewayTransport& transport;

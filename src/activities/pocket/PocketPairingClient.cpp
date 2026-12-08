@@ -336,6 +336,28 @@ PocketClientOutcome PairingClient::readingContent(const char* bearer, const Read
   return outcome;
 }
 
+PocketClientOutcome PairingClient::readingRead(const char* bearer, const ReadingItem& item,
+                                               const std::atomic<bool>& cancelled) {
+  if (!isBase64Url256(bearer, bearer == nullptr ? 0 : std::strlen(bearer)) || !isReadingUuid(item.id)) {
+    return {PocketClientResult::InvalidResponse};
+  }
+  char path[128];
+  const int pathLength = std::snprintf(path, sizeof(path), "/api/device/pocket/v1/reading/%s/read", item.id);
+  if (pathLength <= 0 || static_cast<size_t>(pathLength) >= sizeof(path)) {
+    return {PocketClientResult::InvalidResponse};
+  }
+  // An empty JSON object keeps a Content-Length on the POST for the Cloudflare edge.
+  static constexpr char BODY[] = "{}";
+  GatewayResponse gateway{};
+  const GatewayRequest request{GatewayMethod::Post, path, BODY, sizeof(BODY) - 1, bearer};
+  PocketClientOutcome outcome = execute(request, cancelled, gateway);
+  if (outcome.result == PocketClientResult::Success && gateway.httpStatus != 200) {
+    outcome.result = PocketClientResult::InvalidResponse;
+  }
+  secureClear(&gateway, sizeof(gateway));
+  return outcome;
+}
+
 const char* pocketClientResultName(const PocketClientResult result) {
   switch (result) {
     case PocketClientResult::Success:
