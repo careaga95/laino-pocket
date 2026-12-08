@@ -3,6 +3,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include "PocketAppsCache.h"
 #include "PocketBundleWorker.h"
 #include "PocketCredentialStore.h"
 #include "PocketReadReceipts.h"
@@ -44,6 +45,7 @@ class PocketActivity final : public Activity {
   pocket::PocketSdCacheStorage cacheStorage;
   pocket::PocketSnapshotCache cache{cacheStorage};
   pocket::PocketReadingCache readingCache{cacheStorage};
+  pocket::PocketAppsCache appsCache{cacheStorage};
   pocket::PocketSnapshot snapshot;
   pocket::ReadingManifest readings;
   pocket::CredentialStore credentialStore;

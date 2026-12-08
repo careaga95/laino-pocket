@@ -22,10 +22,12 @@ TEST(PocketSyncPlan, FullSyncRunsSnapshotThenManifestThenReadingWork) {
   plan.finishCurrent(SyncStepOutcome::Succeeded);
   EXPECT_EQ(plan.current().kind, SyncStepKind::Manifest);
   plan.finishCurrent(SyncStepOutcome::Succeeded);
-  EXPECT_FALSE(plan.active());
+  EXPECT_EQ(plan.current().kind, SyncStepKind::Apps);
 
   const ReadingItemState items[] = {item(false), item(true, 100), item(true, 40), item(false)};
   plan.planReadingWork(items, 4);
+  EXPECT_EQ(plan.current().kind, SyncStepKind::Apps);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
   ASSERT_EQ(plan.current().kind, SyncStepKind::Download);
   EXPECT_EQ(plan.current().itemIndex, 0);
   plan.finishCurrent(SyncStepOutcome::Succeeded);
@@ -76,11 +78,13 @@ TEST(PocketSyncPlan, SnapshotFailureStillRefreshesReadings) {
   EXPECT_EQ(plan.failedSteps(), 1);
 }
 
-TEST(PocketSyncPlan, ManifestFailureEndsTheSyncWithoutReadingWork) {
+TEST(PocketSyncPlan, ManifestFailureSkipsReadingWorkButKeepsApps) {
   SyncPlan plan;
   plan.startFull();
   plan.finishCurrent(SyncStepOutcome::Succeeded);
   plan.finishCurrent(SyncStepOutcome::Failed);
+  EXPECT_EQ(plan.current().kind, SyncStepKind::Apps);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
   EXPECT_FALSE(plan.active());
   const ReadingItemState items[] = {item(false)};
   plan.planReadingWork(items, 1);

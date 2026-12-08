@@ -40,6 +40,7 @@ const uint8_t* iconFor(const LainoHomeActivity::Item item) {
       return LainoMarkIcon;
     case LainoHomeActivity::Item::Readings:
     case LainoHomeActivity::Item::Continue:
+    case LainoHomeActivity::Item::App:
       return BookIcon;
     case LainoHomeActivity::Item::Library:
       return LibraryIcon;
@@ -79,6 +80,10 @@ void LainoHomeActivity::buildItems() {
   itemCount = 0;
   items[itemCount++] = Item::Hari;
   if (summary.hasReadings) items[itemCount++] = Item::Readings;
+  for (uint8_t app = 0; app < summary.appCount && itemCount < MAX_ITEMS - 4; ++app) {
+    itemApp[itemCount] = app;
+    items[itemCount++] = Item::App;
+  }
   if (!continuePath.empty()) items[itemCount++] = Item::Continue;
   items[itemCount++] = Item::Library;
   items[itemCount++] = Item::Transfer;
@@ -87,7 +92,9 @@ void LainoHomeActivity::buildItems() {
 
 bool LainoHomeActivity::mosaic() const { return SETTINGS.lainoHomeLayout == CrossPointSettings::LAINO_HOME_MOSAIC; }
 
-const char* LainoHomeActivity::itemTitle(const Item item) const {
+const char* LainoHomeActivity::itemTitle(const uint8_t index) const {
+  const Item item = items[index];
+  if (item == Item::App) return summary.apps[itemApp[index]].label;
   switch (item) {
     case Item::Hari:
       return tr(STR_LAINO_HARI);
@@ -105,8 +112,13 @@ const char* LainoHomeActivity::itemTitle(const Item item) const {
   return "";
 }
 
-void LainoHomeActivity::itemDetail(const Item item, char* buffer, const size_t capacity) const {
+void LainoHomeActivity::itemDetail(const uint8_t index, char* buffer, const size_t capacity) const {
   buffer[0] = '\0';
+  const Item item = items[index];
+  if (item == Item::App) {
+    copyText(buffer, capacity, summary.apps[itemApp[index]].summary);
+    return;
+  }
   if (item == Item::Hari) {
     if (summary.synced)
       std::snprintf(buffer, capacity, tr(STR_LAINO_HARI_SUMMARY_FORMAT), static_cast<unsigned long>(summary.agenda),
@@ -124,8 +136,11 @@ void LainoHomeActivity::itemDetail(const Item item, char* buffer, const size_t c
   }
 }
 
-void LainoHomeActivity::activate(const Item item) {
-  switch (item) {
+void LainoHomeActivity::activate(const uint8_t index) {
+  switch (items[index]) {
+    case Item::App:
+      activityManager.goToLainoApp(itemApp[index]);
+      break;
     case Item::Hari:
       activityManager.goToPocket(false);
       break;
@@ -205,7 +220,7 @@ void LainoHomeActivity::moveMosaic(const int rowDelta, const int colDelta) {
 void LainoHomeActivity::loop() {
   using Button = MappedInputManager::Button;
   if (mappedInput.wasReleased(Button::Confirm)) {
-    if (selected < itemCount) activate(items[selected]);
+    if (selected < itemCount) activate(selected);
     return;
   }
   if (mappedInput.wasReleased(Button::Back)) {
@@ -248,8 +263,9 @@ void LainoHomeActivity::renderToday(const int x, const int y, const int width) c
   }
 }
 
-void LainoHomeActivity::drawRow(const int x, const int y, const int width, const int height, const Item item,
+void LainoHomeActivity::drawRow(const int x, const int y, const int width, const int height, const uint8_t index,
                                 const bool isSelected) const {
+  const Item item = items[index];
   const auto& metrics = UITheme::getInstance().getMetrics();
   if (isSelected) renderer.fillRoundedRect(x, y, width, height, metrics.controlRadius, Color::Black);
   const int iconX = x + 12;
@@ -259,11 +275,11 @@ void LainoHomeActivity::drawRow(const int x, const int y, const int width, const
   const int textX = iconX + ICON + 14;
   const int textWidth = x + width - textX - 12;
   char detail[80];
-  itemDetail(item, detail, sizeof(detail));
+  itemDetail(index, detail, sizeof(detail));
   const bool twoLines = detail[0] != '\0';
   const int titleY = twoLines ? y + 8 : y + (height - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
   renderer.drawText(UI_12_FONT_ID, textX, titleY,
-                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(item), textWidth).c_str(), !isSelected,
+                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(index), textWidth).c_str(), !isSelected,
                     EpdFontFamily::BOLD);
   if (twoLines) {
     renderer.drawText(SMALL_FONT_ID, textX, y + 34, renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(),
@@ -271,8 +287,9 @@ void LainoHomeActivity::drawRow(const int x, const int y, const int width, const
   }
 }
 
-void LainoHomeActivity::drawTile(const int x, const int y, const int width, const int height, const Item item,
+void LainoHomeActivity::drawTile(const int x, const int y, const int width, const int height, const uint8_t index,
                                  const bool isSelected) const {
+  const Item item = items[index];
   const auto& metrics = UITheme::getInstance().getMetrics();
   if (isSelected)
     renderer.fillRoundedRect(x, y, width, height, metrics.controlRadius, Color::Black);
@@ -280,7 +297,7 @@ void LainoHomeActivity::drawTile(const int x, const int y, const int width, cons
     renderer.drawRoundedRect(x, y, width, height, 2, metrics.controlRadius, true);
   const int textWidth = width - 24;
   if (height <= SYSTEM_ROW) {
-    const char* title = itemTitle(item);
+    const char* title = itemTitle(index);
     const int titleWidth = renderer.getTextWidth(UI_10_FONT_ID, title);
     renderer.drawText(UI_10_FONT_ID, x + std::max(8, (width - titleWidth) / 2),
                       y + (height - renderer.getLineHeight(UI_10_FONT_ID)) / 2,
@@ -288,10 +305,10 @@ void LainoHomeActivity::drawTile(const int x, const int y, const int width, cons
     return;
   }
   renderer.drawText(UI_12_FONT_ID, x + 12, y + 10,
-                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(item), textWidth).c_str(), !isSelected,
+                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(index), textWidth).c_str(), !isSelected,
                     EpdFontFamily::BOLD);
   char detail[80];
-  itemDetail(item, detail, sizeof(detail));
+  itemDetail(index, detail, sizeof(detail));
   if (item == Item::Hari && summary.next[0] != '\0') {
     std::snprintf(detail, sizeof(detail), "%s · %s", summary.next, summary.priorities[0]);
   }
@@ -308,7 +325,7 @@ void LainoHomeActivity::renderList(const int top) {
     const Item item = items[index];
     const bool system = item == Item::Library || item == Item::Transfer || item == Item::Settings;
     const int height = system ? SYSTEM_ROW : LIST_ROW;
-    drawRow(SIDE, y, width, height, item, index == selected);
+    drawRow(SIDE, y, width, height, index, index == selected);
     y += height + (system ? 2 : 4);
   }
 }
@@ -321,12 +338,12 @@ void LainoHomeActivity::renderMosaic(const int top) {
   int y = top;
   uint8_t index = 0;
   for (; index < itemCount && items[index] == Item::Hari; ++index) {
-    drawTile(SIDE, y, width, TILE, items[index], index == selected);
+    drawTile(SIDE, y, width, TILE, index, index == selected);
     y += TILE + GAP;
   }
   int col = 0;
   for (; index < itemCount && items[index] != Item::Library; ++index) {
-    drawTile(SIDE + col * (half + GAP), y, half, TILE, items[index], index == selected);
+    drawTile(SIDE + col * (half + GAP), y, half, TILE, index, index == selected);
     if (++col == 2) {
       col = 0;
       y += TILE + GAP;
@@ -334,7 +351,7 @@ void LainoHomeActivity::renderMosaic(const int top) {
   }
   if (col != 0) y += TILE + GAP;
   for (col = 0; index < itemCount; ++index, ++col) {
-    drawTile(SIDE + col * (third + GAP), y, third, SYSTEM_ROW, items[index], index == selected);
+    drawTile(SIDE + col * (third + GAP), y, third, SYSTEM_ROW, index, index == selected);
   }
 }
 

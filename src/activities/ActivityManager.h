@@ -93,6 +93,7 @@ class ActivityManager {
   void goToLibrary();
   void goToBrowser();
   void goToPocket(bool readings = false);
+  void goToLainoApp(uint8_t appIndex);
   void goToPlugins(bool showOpds);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   void goToSleep(bool fromTimeout = false);

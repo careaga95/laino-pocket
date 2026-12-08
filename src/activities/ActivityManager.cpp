@@ -22,6 +22,7 @@
 #include "home/CrashActivity.h"
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
+#include "home/LainoAppActivity.h"
 #include "home/LainoHomeActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
@@ -359,6 +360,15 @@ void ActivityManager::goToPocket(const bool readings) {
       renderer, mappedInput, readings ? PocketActivity::Entry::Readings : PocketActivity::Entry::Today);
   if (!activity) {
     LOG_ERR("ACT", "OOM: PocketActivity");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
+void ActivityManager::goToLainoApp(const uint8_t appIndex) {
+  auto activity = makeUniqueNoThrow<LainoAppActivity>(renderer, mappedInput, appIndex);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: LainoAppActivity");
     return;
   }
   replaceActivity(std::move(activity));

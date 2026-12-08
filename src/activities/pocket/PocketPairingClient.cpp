@@ -5,6 +5,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "PocketApps.h"
 #include "PocketCardParser.h"
 #include "PocketCredential.h"
 #include "PocketReadingParser.h"
@@ -20,6 +21,7 @@ constexpr char SELF_PATH[] = "/api/device/pocket/v1/self";
 constexpr char BUNDLE_PATH[] = "/api/device/pocket/v1/bundle";
 constexpr char SNAPSHOT_PATH[] = "/api/device/pocket/v1/snapshot";
 constexpr char READING_PATH[] = "/api/device/pocket/v1/reading";
+constexpr char APPS_PATH[] = "/api/device/pocket/v1/apps";
 constexpr uint32_t READING_DOWNLOAD_TIMEOUT_MS = 120000;
 
 PocketClientOutcome baseOutcome(const GatewayResponse& response) {
@@ -298,6 +300,28 @@ PocketClientOutcome PairingClient::readingManifest(const char* bearer, const std
   PocketClientOutcome outcome = execute(request, cancelled, gateway);
   if (outcome.result == PocketClientResult::Success) {
     if (gateway.httpStatus != 200 || validateReadingManifest(json, gateway.bodyLength) != ReadingParseResult::Success) {
+      outcome.result = PocketClientResult::InvalidResponse;
+    } else {
+      jsonLength = gateway.bodyLength;
+    }
+  }
+  secureClear(&gateway, sizeof(gateway));
+  return outcome;
+}
+
+PocketClientOutcome PairingClient::apps(const char* bearer, const std::atomic<bool>& cancelled, char* json,
+                                        const std::size_t jsonCapacity, std::size_t& jsonLength) {
+  jsonLength = 0;
+  if (!isBase64Url256(bearer, bearer == nullptr ? 0 : std::strlen(bearer)) || json == nullptr ||
+      jsonCapacity != MAX_APPS_JSON_BYTES + 1) {
+    return {PocketClientResult::InvalidResponse};
+  }
+  json[0] = '\0';
+  GatewayResponse gateway{};
+  GatewayRequest request{GatewayMethod::Get, APPS_PATH, nullptr, 0, bearer, json, jsonCapacity};
+  PocketClientOutcome outcome = execute(request, cancelled, gateway);
+  if (outcome.result == PocketClientResult::Success) {
+    if (gateway.httpStatus != 200 || validateAppsDocument(json, gateway.bodyLength) != AppsParseResult::Success) {
       outcome.result = PocketClientResult::InvalidResponse;
     } else {
       jsonLength = gateway.bodyLength;
