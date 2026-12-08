@@ -14,6 +14,7 @@ struct TodaySummary {
     char id[17]{};
     char label[25]{};
     char summary[97]{};
+    char top[97]{};  // first item, e.g. the most urgent renewal
   };
   bool synced = false;
   uint64_t generatedAtEpoch = 0;
