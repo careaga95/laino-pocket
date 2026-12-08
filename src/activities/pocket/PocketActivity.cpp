@@ -15,29 +15,27 @@
 #include <string>
 
 #include "MappedInputManager.h"
+#include "PocketList.h"
 #include "PocketPairingActivity.h"
 #include "PocketPairingTransport.h"
 #include "PocketSnapshotParser.h"
 #include "PocketText.h"
 #include "activities/network/WifiSelectionActivity.h"
-#include "activities/reader/EpubProgress.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/BookProgress.h"
 
 namespace {
 
 bool wifiConnected() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
 
-uint64_t unixEpoch(const ClockDateTime& value) {
-  auto leap = [](const uint16_t year) { return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0; };
-  constexpr uint8_t monthDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  uint64_t days = 0;
-  for (uint16_t year = 1970; year < value.year; ++year) days += leap(year) ? 366 : 365;
-  for (uint8_t month = 1; month < value.month; ++month) {
-    days += monthDays[month - 1] + (month == 2 && leap(value.year) ? 1 : 0);
-  }
-  days += value.day - 1;
-  return days * 86400ULL + value.hour * 3600ULL + value.minute * 60ULL + value.second;
+bool currentUtcEpoch(uint64_t& epoch) {
+  time_t now = 0;
+  // An RTC that lost power reads near 2000; treat any pre-2024 time as unknown.
+  constexpr time_t EARLIEST_PLAUSIBLE_UTC = 1704067200;  // 2024-01-01
+  if (!halClock.utcEpoch(now) || now < EARLIEST_PLAUSIBLE_UTC) return false;
+  epoch = static_cast<uint64_t>(now);
+  return true;
 }
 
 void drawFitted(const GfxRenderer& renderer, const int font, const int x, const int y, const char* value,
@@ -54,25 +52,9 @@ constexpr int8_t READING_PROGRESS_LEGACY = -2;
 int8_t loadReadingProgressPercent(const pocket::ReadingItem& item) {
   char path[96];
   if (!pocket::readingPath(item, path, sizeof(path))) return READING_PROGRESS_NEW;
-
-  // Epub cache keys use std::hash<std::string>. This cold-path temporary is
-  // bounded to 95 bytes and avoids changing the cache identity of existing books.
-  const std::string epubPath(path);
-  const size_t cacheKey = std::hash<std::string>{}(epubPath);
-  char cachePath[48];
-  std::snprintf(cachePath, sizeof(cachePath), "/.crosspoint/epub_%lu/progress.bin",
-                static_cast<unsigned long>(cacheKey));
-  HalFile file;
-  if (!Storage.openFileForRead("PKT", cachePath, file)) return READING_PROGRESS_NEW;
-
-  uint8_t data[EpubProgress::CURRENT_BYTES];
-  const int dataSize = file.read(data, sizeof(data));
-  EpubProgress::Record progress;
-  if (dataSize <= 0 || !EpubProgress::decode(data, static_cast<size_t>(dataSize), progress)) {
-    return READING_PROGRESS_NEW;
-  }
-  if (progress.hasPercent) return EpubProgress::wholePercent(progress.percentBasisPoints);
-  return progress.spineIndex == 0 && progress.pageNumber == 0 ? READING_PROGRESS_NEW : READING_PROGRESS_LEGACY;
+  // Cold path: loads cached book metadata once per downloaded item.
+  const int percent = loadBookProgress(std::string(path));
+  return percent < 0 ? READING_PROGRESS_NEW : static_cast<int8_t>(percent);
 }
 
 }  // namespace
@@ -723,10 +705,8 @@ void PocketActivity::refreshReadingLocalState() {
 
 bool PocketActivity::refreshDue() const {
   if (snapshot.fixture || snapshot.refreshAfterEpoch == 0) return true;
-  ClockDateTime current;
-  const auto result = halClock.getDateTimeUtc(current);
-  return (result == HalClock::ReadResult::Fresh || result == HalClock::ReadResult::Cached) &&
-         unixEpoch(current) >= snapshot.refreshAfterEpoch;
+  uint64_t now = 0;
+  return currentUtcEpoch(now) && now >= snapshot.refreshAfterEpoch;
 }
 
 void PocketActivity::cancelWorkerAndExit() {
@@ -1098,14 +1078,12 @@ void PocketActivity::formatFreshness(char* buffer, const size_t capacity) const 
     std::snprintf(buffer, capacity, "%s", tr(STR_POCKET_NOT_SYNCED_HINT));
     return;
   }
-  ClockDateTime current;
-  const auto result = halClock.getDateTimeUtc(current);
-  if (result != HalClock::ReadResult::Fresh && result != HalClock::ReadResult::Cached) {
+  uint64_t now = 0;
+  if (!currentUtcEpoch(now)) {
     std::snprintf(buffer, capacity, tr(STR_POCKET_TIME_UNAVAILABLE_FORMAT),
                   pocket::snapshotHasPartialSource(snapshot) ? tr(STR_POCKET_PARTIAL) : tr(STR_POCKET_SAVED_OFFLINE));
     return;
   }
-  const uint64_t now = unixEpoch(current);
   const uint64_t ageMinutes = now > snapshot.generatedAtEpoch ? (now - snapshot.generatedAtEpoch) / 60ULL : 0;
   const char* state = pocket::snapshotHasPartialSource(snapshot) ? tr(STR_POCKET_PARTIAL)
                       : ageMinutes >= 120                        ? tr(STR_POCKET_STALE)
@@ -1124,13 +1102,11 @@ void PocketActivity::formatReadingFreshness(char* buffer, const size_t capacity)
     std::snprintf(buffer, capacity, "%s", tr(STR_POCKET_NOT_SYNCED_HINT));
     return;
   }
-  ClockDateTime current;
-  const auto result = halClock.getDateTimeUtc(current);
-  if (result != HalClock::ReadResult::Fresh && result != HalClock::ReadResult::Cached) {
+  uint64_t now = 0;
+  if (!currentUtcEpoch(now)) {
     std::snprintf(buffer, capacity, tr(STR_POCKET_TIME_UNAVAILABLE_FORMAT), tr(STR_POCKET_SAVED_OFFLINE));
     return;
   }
-  const uint64_t now = unixEpoch(current);
   const uint64_t ageMinutes = now > readings.generatedAtEpoch ? (now - readings.generatedAtEpoch) / 60ULL : 0;
   const char* state = ageMinutes >= 120 ? tr(STR_POCKET_STALE) : tr(STR_POCKET_UPDATED);
   if (ageMinutes < 60)
@@ -1162,7 +1138,7 @@ void PocketActivity::renderToday(const Rect& content) {
   const Rect list{content.x, content.y + summaryHeight, content.width, std::max(0, content.height - summaryHeight)};
   const size_t count = todayItemCount();
 
-  GUI.drawList(
+  pocket::drawList(
       renderer, list, count, static_cast<int>(todaySelection),
       [this](const int index) -> std::string { return todaySlotLabel(static_cast<size_t>(index)); },
       [this](const int index) -> std::string {
@@ -1172,7 +1148,7 @@ void PocketActivity::renderToday(const Rect& content) {
 }
 
 void PocketActivity::renderSections(const Rect& content) {
-  GUI.drawList(
+  pocket::drawList(
       renderer, content, snapshot.sectionCount + 1, static_cast<int>(sectionIndex),
       [this](const int index) -> std::string {
         if (static_cast<size_t>(index) == snapshot.sectionCount) return tr(STR_POCKET_READING);
@@ -1187,12 +1163,10 @@ void PocketActivity::renderSections(const Rect& content) {
         const auto* first = section == nullptr ? nullptr : snapshot.itemAt(*section, 0);
         return first == nullptr ? tr(STR_POCKET_NOTHING_OPEN) : first->title;
       },
-      nullptr,
       [this](const int index) -> std::string {
         const auto* section = snapshot.sectionAt(index);
         return section == nullptr ? "" : std::to_string(section->total);
-      },
-      false);
+      });
 }
 
 void PocketActivity::renderSection(const Rect& content) {
@@ -1202,7 +1176,7 @@ void PocketActivity::renderSection(const Rect& content) {
                               tr(STR_POCKET_NOTHING_OPEN), true);
     return;
   }
-  GUI.drawList(
+  pocket::drawList(
       renderer, content, section->itemCount, static_cast<int>(itemIndex),
       [this, section](const int index) -> std::string {
         const auto* item = snapshot.itemAt(*section, index);
@@ -1240,7 +1214,7 @@ void PocketActivity::renderReadings(const Rect& content) {
                               tr(STR_POCKET_NO_READINGS_HINT), true);
     return;
   }
-  GUI.drawList(
+  pocket::drawList(
       renderer, content, readings.itemCount, static_cast<int>(readingIndex),
       [this](const int index) -> std::string {
         const auto* item = readings.itemAt(index);
