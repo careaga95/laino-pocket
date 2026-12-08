@@ -23,6 +23,7 @@
 #include "util/BookProgress.h"
 
 namespace {
+constexpr unsigned long URGENT_HOLD_MS = 1000;
 
 constexpr int SIDE = 16;
 constexpr int ICON = 32;
@@ -227,6 +228,16 @@ void LainoHomeActivity::moveMosaic(const int rowDelta, const int colDelta) {
 
 void LainoHomeActivity::loop() {
   using Button = MappedInputManager::Button;
+  // Hold OK: open the most urgent app. Hari lists apps most urgent first, so
+  // that is the first one; with no apps synced, fall back to Hari's Today.
+  if (mappedInput.wasLongPressed(Button::Confirm, URGENT_HOLD_MS)) {
+    if (summary.appCount > 0) {
+      activityManager.goToLainoApp(0);
+    } else {
+      activityManager.goToPocket();
+    }
+    return;
+  }
   if (mappedInput.wasReleased(Button::Confirm)) {
     if (selected < itemCount) activate(selected);
     return;
