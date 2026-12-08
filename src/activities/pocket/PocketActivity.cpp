@@ -221,6 +221,8 @@ void PocketActivity::runNextSyncStep() {
       started = startWorker();
     } else if (step.kind == pocket::SyncStepKind::Manifest) {
       started = startReadingWorker(pocket::ReadingWorkerOperation::Manifest, nullptr);
+    } else if (step.kind == pocket::SyncStepKind::Apps) {
+      started = startReadingWorker(pocket::ReadingWorkerOperation::Apps, nullptr);
     } else {
       pocket::ReadingItem item{};
       if (!loadReadingItem(step.itemIndex, item)) {
@@ -429,6 +431,10 @@ void PocketActivity::runReadingWorker(pocket::ReadingWorkerContext* context) {
       context->outcome =
           client.readingManifest(bearer, context->cancelled, context->json, sizeof(context->json), jsonLength);
       context->jsonLength = static_cast<uint16_t>(jsonLength);
+    } else if (context->operation == pocket::ReadingWorkerOperation::Apps) {
+      size_t jsonLength = 0;
+      context->outcome = client.apps(bearer, context->cancelled, context->json, sizeof(context->json), jsonLength);
+      context->jsonLength = static_cast<uint16_t>(jsonLength);
     } else if (context->operation == pocket::ReadingWorkerOperation::ReadReceipt) {
       context->outcome = client.readingRead(bearer, context->item, context->cancelled);
     } else {
@@ -495,7 +501,9 @@ bool PocketActivity::startWorker() {
 bool PocketActivity::startReadingWorker(const pocket::ReadingWorkerOperation operation,
                                         const pocket::ReadingItem* item) {
   if (workerRunning || readingWorkerContext != nullptr || !canSync()) return false;
-  if (operation != pocket::ReadingWorkerOperation::Manifest && item == nullptr) return false;
+  const bool needsItem =
+      operation == pocket::ReadingWorkerOperation::Download || operation == pocket::ReadingWorkerOperation::ReadReceipt;
+  if (needsItem && item == nullptr) return false;
   pocket::ReadingItem selected{};
   if (item != nullptr) selected = *item;
   // Release both expanded documents before the TLS task: they stay durable on SD.
@@ -612,6 +620,8 @@ void PocketActivity::processReadingWorkerResult() {
   pocket::CacheOutcome stored{};
   if (operation == pocket::ReadingWorkerOperation::Manifest && succeeded && !exitAfterCancellation) {
     stored = readingCache.store(readingWorkerContext->json, readingWorkerContext->jsonLength);
+  } else if (operation == pocket::ReadingWorkerOperation::Apps && succeeded && !exitAfterCancellation) {
+    stored = appsCache.store(readingWorkerContext->json, readingWorkerContext->jsonLength);
   }
   char downloadedPath[sizeof(readingWorkerContext->downloadedPath)];
   std::snprintf(downloadedPath, sizeof(downloadedPath), "%s", readingWorkerContext->downloadedPath);
@@ -641,6 +651,22 @@ void PocketActivity::processReadingWorkerResult() {
       syncFailureNotice = SyncNotice::CacheFailure;
       syncPlan.finishCurrent(pocket::SyncStepOutcome::Failed);
       LOG_ERR("PKT", "Reading manifest cache failed store=%s", pocket::cacheResultName(stored.result));
+    }
+    runNextSyncStep();
+    return;
+  }
+
+  if (operation == pocket::ReadingWorkerOperation::Apps) {
+    // An older Hari has no apps route (404): nothing to show, and not a failure.
+    if (succeeded && stored.result != pocket::CacheResult::Success) {
+      LOG_ERR("PKT", "Apps cache failed store=%s", pocket::cacheResultName(stored.result));
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Failed);
+    } else if (succeeded || outcome.httpStatus == 404) {
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Succeeded);
+    } else {
+      LOG_ERR("PKT", "Apps sync failed result=%s http=%d", pocket::pocketClientResultName(outcome.result),
+              static_cast<int>(outcome.httpStatus));
+      finishFailedStep(outcome, false, downloadResult);
     }
     runNextSyncStep();
     return;

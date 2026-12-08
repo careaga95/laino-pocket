@@ -5,6 +5,7 @@
 
 #include <cstdio>
 
+#include "activities/pocket/PocketAppsCache.h"
 #include "activities/pocket/PocketReadingCache.h"
 #include "activities/pocket/PocketReadingDownload.h"
 #include "activities/pocket/PocketSdCacheStorage.h"
@@ -56,6 +57,17 @@ void loadTodaySummary(TodaySummary& summary) {
             summary.owe = section->total;
             break;
         }
+      }
+    }
+  }
+  {
+    pocket::AppsDocument apps;
+    pocket::PocketAppsCache cache{storage};
+    if (cache.loadBest(apps).result == pocket::CacheResult::Success) {
+      for (uint8_t index = 0; index < apps.appCount && summary.appCount < TodaySummary::MAX_APPS; ++index) {
+        auto& line = summary.apps[summary.appCount++];
+        copyText(line.label, sizeof(line.label), apps.apps[index].label);
+        copyText(line.summary, sizeof(line.summary), apps.apps[index].summary);
       }
     }
   }

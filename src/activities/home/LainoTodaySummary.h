@@ -9,6 +9,11 @@ namespace laino {
 // manifest are released before this returns.
 struct TodaySummary {
   static constexpr uint8_t MAX_PRIORITIES = 3;
+  static constexpr uint8_t MAX_APPS = 6;
+  struct AppLine {
+    char label[25]{};
+    char summary[97]{};
+  };
   bool synced = false;
   uint64_t generatedAtEpoch = 0;
   char next[73]{};
@@ -22,6 +27,8 @@ struct TodaySummary {
   uint8_t readingsLocal = 0;
   uint8_t readingsMissing = 0;
   bool hasReadings = false;
+  AppLine apps[MAX_APPS]{};
+  uint8_t appCount = 0;
 };
 
 void loadTodaySummary(TodaySummary& summary);

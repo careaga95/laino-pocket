@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 
+#include "PocketApps.h"
 #include "PocketReadingParser.h"
 #include "PocketSnapshotParser.h"
 
@@ -46,4 +47,13 @@ TEST(PocketHariContract, FullestReadingManifestFromHariParses) {
   EXPECT_EQ(manifest.itemCount, pocket::MAX_READING_ITEMS);
   ASSERT_NE(manifest.itemAt(0), nullptr);
   EXPECT_GT(std::string(manifest.itemAt(0)->title).size(), 0U);
+}
+
+TEST(PocketHariContract, FullestAppsDocumentFromHariParses) {
+  const std::string json = readFixture("apps-max.json");
+  ASSERT_LE(json.size(), pocket::MAX_APPS_JSON_BYTES);
+  pocket::AppsDocument document;
+  const auto result = pocket::parseAppsDocument(json.data(), json.size(), document);
+  ASSERT_EQ(result, pocket::AppsParseResult::Success) << pocket::appsParseResultName(result);
+  EXPECT_EQ(document.appCount, pocket::MAX_APPS);
 }

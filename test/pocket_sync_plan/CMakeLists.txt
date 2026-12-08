@@ -1,6 +1,8 @@
 add_executable(PocketSyncPlanTest
   PocketSyncPlanTest.cpp
   PocketReadReceiptsTest.cpp
+  PocketAppsTest.cpp
+  ${REPO_ROOT}/src/activities/pocket/PocketAppsParser.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketSyncPlan.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReadReceipts.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReading.cpp
@@ -8,6 +10,7 @@ add_executable(PocketSyncPlanTest
 
 target_include_directories(PocketSyncPlanTest PRIVATE
   ${REPO_ROOT}/src/activities/pocket
+  ${ARDUINOJSON_INCLUDE_DIR}
 )
 
 target_link_libraries(PocketSyncPlanTest PRIVATE

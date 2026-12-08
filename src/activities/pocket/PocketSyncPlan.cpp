@@ -19,6 +19,7 @@ void SyncPlan::startFull() {
   clear();
   push(SyncStepKind::Snapshot);
   push(SyncStepKind::Manifest);
+  push(SyncStepKind::Apps);
 }
 
 void SyncPlan::startReadings() {
@@ -35,7 +36,7 @@ void SyncPlan::startDownload(const uint8_t itemIndex) {
 SyncStep SyncPlan::current() const { return position < count ? steps[position] : SyncStep{}; }
 
 void SyncPlan::planReadingWork(const ReadingItemState* items, const size_t itemCount) {
-  if (!manifestStored || readingWorkPlanned || current().kind != SyncStepKind::None) return;
+  if (!manifestStored || readingWorkPlanned) return;
   readingWorkPlanned = true;
   if (items == nullptr) return;
   // The manifest is newest first, so the newest missing items download first.
@@ -57,21 +58,14 @@ void SyncPlan::planReadingWork(const ReadingItemState* items, const size_t itemC
 
 void SyncPlan::finishCurrent(const SyncStepOutcome outcome) {
   if (position >= count) return;
-  const SyncStepKind kind = steps[position].kind;
-  if (kind == SyncStepKind::Manifest && outcome == SyncStepOutcome::Succeeded) manifestStored = true;
+  if (steps[position].kind == SyncStepKind::Manifest && outcome == SyncStepOutcome::Succeeded) manifestStored = true;
   if (outcome == SyncStepOutcome::StopAll) {
     ++failed;
     position = count;
     return;
   }
-  if (outcome == SyncStepOutcome::Failed) {
-    ++failed;
-    // Without a stored manifest there is nothing to download or acknowledge.
-    if (kind == SyncStepKind::Manifest) {
-      position = count;
-      return;
-    }
-  }
+  // A failed step skips only itself; without a stored manifest no reading work gets planned.
+  if (outcome == SyncStepOutcome::Failed) ++failed;
   ++position;
 }
 

@@ -4,6 +4,7 @@ add_executable(PocketHariContractTest
   ${REPO_ROOT}/src/activities/pocket/PocketSnapshotParser.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReading.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReadingParser.cpp
+  ${REPO_ROOT}/src/activities/pocket/PocketAppsParser.cpp
 )
 
 target_include_directories(PocketHariContractTest PRIVATE

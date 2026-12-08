@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "PocketApps.h"
 #include "PocketCredential.h"
 #include "PocketPairingClient.h"
 #include "PocketPairingWorker.h"
@@ -11,7 +12,9 @@
 
 namespace pocket {
 
-enum class ReadingWorkerOperation : uint8_t { Manifest, Download, ReadReceipt };
+enum class ReadingWorkerOperation : uint8_t { Manifest, Download, ReadReceipt, Apps };
+
+static_assert(MAX_APPS_JSON_BYTES == MAX_READING_MANIFEST_JSON_BYTES, "apps document shares the manifest buffer");
 
 struct ReadingWorkerContext {
   WorkerLifecycle lifecycle;
@@ -23,7 +26,7 @@ struct ReadingWorkerContext {
   ReadingItem item{};
   PocketClientOutcome outcome{};
   ReadingDownloadResult downloadResult = ReadingDownloadResult::Pending;
-  char json[MAX_READING_MANIFEST_JSON_BYTES + 1]{};
+  char json[MAX_READING_MANIFEST_JSON_BYTES + 1]{};  // also holds the apps document (same size)
   char downloadedPath[96]{};
   uint16_t jsonLength = 0;
   uint32_t stackMargin = 0;
