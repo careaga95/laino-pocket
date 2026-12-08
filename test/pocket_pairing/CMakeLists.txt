@@ -5,6 +5,7 @@ add_executable(PocketPairingTest
   ${REPO_ROOT}/src/activities/pocket/PocketCredential.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketCredentialStorage.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketPairingClient.cpp
+  ${REPO_ROOT}/src/activities/pocket/PocketAppsParser.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketPairingProtocol.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReading.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReadingParser.cpp
@@ -53,6 +54,7 @@ add_executable(PocketPairingPreflight
   ${REPO_ROOT}/src/activities/pocket/PocketCardParser.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketCredential.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketPairingClient.cpp
+  ${REPO_ROOT}/src/activities/pocket/PocketAppsParser.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketPairingProtocol.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReading.cpp
   ${REPO_ROOT}/src/activities/pocket/PocketReadingParser.cpp
