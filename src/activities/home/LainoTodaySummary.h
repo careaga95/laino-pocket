@@ -1,0 +1,29 @@
+#pragma once
+
+#include <cstdint>
+
+namespace laino {
+
+// A few hundred bytes describing today, read from the Pocket caches on SD.
+// Shared by Laino Home and the Laino sleep screen; the expanded snapshot and
+// manifest are released before this returns.
+struct TodaySummary {
+  static constexpr uint8_t MAX_PRIORITIES = 3;
+  bool synced = false;
+  uint64_t generatedAtEpoch = 0;
+  char next[73]{};
+  char nextDetail[97]{};
+  char priorities[MAX_PRIORITIES][73]{};
+  uint8_t priorityCount = 0;
+  uint32_t agenda = 0;
+  uint32_t tasks = 0;
+  uint32_t waiting = 0;
+  uint32_t owe = 0;
+  uint8_t readingsLocal = 0;
+  uint8_t readingsMissing = 0;
+  bool hasReadings = false;
+};
+
+void loadTodaySummary(TodaySummary& summary);
+
+}  // namespace laino

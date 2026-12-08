@@ -563,6 +563,23 @@ void setupDisplayAndFonts(bool seamless = false) {
   LOG_DBG("MAIN", "Fonts setup");
 }
 
+// Laino fork: devices updated from CrossPoint or Pocket 1.x keep their saved
+// theme and sleep screen, so switch them to the Laino ones once. A marker file
+// records that it ran; later choices in Settings are kept.
+void applyLainoDefaultsOnce() {
+  constexpr char marker[] = "/.crosspoint/laino-defaults-v1";
+  if (!Storage.ready() || Storage.exists(marker)) return;
+  SETTINGS.uiTheme = CrossPointSettings::LAINO;
+  SETTINGS.sleepScreen = CrossPointSettings::LAINO_TODAY;
+  SETTINGS.saveToFile();
+  HalFile file;
+  if (Storage.openFileForWrite("MAIN", marker, file)) {
+    file.write(reinterpret_cast<const uint8_t*>("1"), 1);
+    file.close();
+  }
+  LOG_INF("MAIN", "Applied Laino theme and sleep screen defaults");
+}
+
 void setup() {
   BoardConfig::holdPowerRails();
 
@@ -661,6 +678,7 @@ void setup() {
     SETTINGS.readerMenuStyle = CrossPointSettings::READER_MENU_TOOLBAR;
   }
   SETTINGS.loadFromFile();
+  applyLainoDefaultsOnce();
   // Push the saved timezone's POSIX rule into the clock (migrating the legacy
   // UTC-offset setting on first boot after the update).
   timezones::applyToClock();

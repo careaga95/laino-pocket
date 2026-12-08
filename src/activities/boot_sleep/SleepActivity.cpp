@@ -19,14 +19,17 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <limits>
 #include <string>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "activities/home/LainoTodaySummary.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
+#include "components/icons/laino_mark.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
@@ -739,6 +742,8 @@ void SleepActivity::onEnter() {
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
       return renderBlankSleepScreen();
+    case (CrossPointSettings::SLEEP_SCREEN_MODE::LAINO_TODAY):
+      return renderLainoTodaySleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::CUSTOM):
       return renderCustomSleepScreen();
     case (CrossPointSettings::SLEEP_SCREEN_MODE::COVER):
@@ -833,6 +838,84 @@ void SleepActivity::renderDefaultSleepScreen() const {
     renderer.invertScreen();
   }
 
+  renderer.displayBuffer(kSleepClean);
+}
+
+// Laino: the screen keeps today's glance while the device sleeps, at no power
+// cost. It shows when the data was synced so a stale day is never mistaken for
+// today.
+void SleepActivity::renderLainoTodaySleepScreen() const {
+  laino::TodaySummary summary;
+  laino::loadTodaySummary(summary);
+  if (!summary.synced) return renderDefaultSleepScreen();
+
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  constexpr int side = 28;
+  const int textWidth = width - side * 2;
+  auto fitted = [&](const int font, const char* text) { return renderer.truncatedText(font, text, textWidth); };
+
+  renderer.clearScreen();
+  int y = 32;
+  renderer.drawIcon(LainoMarkIcon, side, y, 32);
+  renderer.drawText(UI_12_FONT_ID, side + 44, y + 4, "Laino", true, EpdFontFamily::BOLD);
+  char updated[48] = "";
+  const time_t generated = static_cast<time_t>(summary.generatedAtEpoch);
+  struct tm syncedAt{};
+  if (generated > 0 && localtime_r(&generated, &syncedAt) != nullptr) {
+    char stamp[24];
+    std::strftime(stamp, sizeof(stamp), "%d/%m %H:%M", &syncedAt);
+    std::snprintf(updated, sizeof(updated), tr(STR_LAINO_SLEEP_UPDATED_FORMAT), stamp);
+  }
+  const int updatedWidth = renderer.getTextWidth(SMALL_FONT_ID, updated);
+  renderer.drawText(SMALL_FONT_ID, width - side - updatedWidth, y + 10, updated, true);
+  y += 48;
+  renderer.fillRect(side, y, textWidth, 2);
+  y += 22;
+
+  renderer.drawText(SMALL_FONT_ID, side, y, tr(STR_LAINO_TODAY_NEXT), true, EpdFontFamily::BOLD);
+  y += 22;
+  renderer.drawText(UI_12_FONT_ID, side, y,
+                    fitted(UI_12_FONT_ID, summary.next[0] != '\0' ? summary.next : tr(STR_LAINO_NOTHING_NEXT)).c_str(),
+                    true, EpdFontFamily::BOLD);
+  y += 30;
+  if (summary.nextDetail[0] != '\0') {
+    renderer.drawText(UI_10_FONT_ID, side, y, fitted(UI_10_FONT_ID, summary.nextDetail).c_str(), true);
+    y += 28;
+  }
+  y += 18;
+
+  if (summary.priorityCount > 0) {
+    renderer.drawText(SMALL_FONT_ID, side, y, tr(STR_LAINO_TODAY_PRIORITY), true, EpdFontFamily::BOLD);
+    y += 24;
+    for (uint8_t index = 0; index < summary.priorityCount; ++index) {
+      char line[80];
+      std::snprintf(line, sizeof(line), "%u.  %s", static_cast<unsigned>(index + 1), summary.priorities[index]);
+      renderer.drawText(UI_10_FONT_ID, side, y, fitted(UI_10_FONT_ID, line).c_str(), true,
+                        index == 0 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+      y += 30;
+    }
+    y += 12;
+  }
+
+  renderer.fillRect(side, y, textWidth, 1);
+  y += 18;
+  char counts[96];
+  std::snprintf(counts, sizeof(counts), tr(STR_LAINO_SLEEP_COUNTS_FORMAT), static_cast<unsigned long>(summary.agenda),
+                static_cast<unsigned long>(summary.tasks), static_cast<unsigned long>(summary.waiting),
+                static_cast<unsigned long>(summary.owe));
+  renderer.drawText(UI_10_FONT_ID, side, y, fitted(UI_10_FONT_ID, counts).c_str(), true);
+  y += 30;
+  if (summary.hasReadings) {
+    char readings[64];
+    std::snprintf(readings, sizeof(readings), tr(STR_LAINO_READINGS_SUMMARY_FORMAT),
+                  static_cast<unsigned>(summary.readingsLocal), static_cast<unsigned>(summary.readingsMissing));
+    char line[96];
+    std::snprintf(line, sizeof(line), "%s · %s", tr(STR_LAINO_READINGS), readings);
+    renderer.drawText(UI_10_FONT_ID, side, y, fitted(UI_10_FONT_ID, line).c_str(), true);
+  }
+
+  renderer.drawCenteredText(SMALL_FONT_ID, height - 40, tr(STR_SLEEPING));
   renderer.displayBuffer(kSleepClean);
 }
 

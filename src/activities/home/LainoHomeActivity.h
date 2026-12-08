@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 
+#include "LainoTodaySummary.h"
 #include "activities/Activity.h"
 
 // Home for the Laino theme: today's glance on top, then the Laino apps that
@@ -25,20 +26,7 @@ class LainoHomeActivity final : public Activity {
  private:
   static constexpr uint8_t MAX_ITEMS = 6;
 
-  struct Summary {
-    bool synced = false;
-    char next[73]{};
-    char nextDetail[97]{};
-    char priority[73]{};
-    uint32_t agenda = 0;
-    uint32_t tasks = 0;
-    uint32_t waiting = 0;
-    uint8_t readingsLocal = 0;
-    uint8_t readingsMissing = 0;
-    bool hasReadings = false;
-  };
-
-  Summary summary;
+  laino::TodaySummary summary;
   std::string continuePath;
   std::string continueTitle;
   int continuePercent = -1;
@@ -46,7 +34,6 @@ class LainoHomeActivity final : public Activity {
   uint8_t itemCount = 0;
   uint8_t selected = 0;
 
-  void loadSummary();
   void loadContinueReading();
   void buildItems();
   void activate(Item item);
