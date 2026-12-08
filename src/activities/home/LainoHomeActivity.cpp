@@ -15,7 +15,7 @@
 #include "activities/ActivityManager.h"
 #include "components/UITheme.h"
 #include "components/icons/book.h"
-#include "components/icons/laino_mark.h"
+#include "components/icons/laino_apps.h"
 #include "components/icons/library.h"
 #include "components/icons/settings2.h"
 #include "components/icons/transfer.h"
@@ -37,7 +37,7 @@ void copyText(char* destination, const size_t capacity, const char* source) {
 const uint8_t* iconFor(const LainoHomeActivity::Item item) {
   switch (item) {
     case LainoHomeActivity::Item::Hari:
-      return LainoMarkIcon;
+      return HariAppIcon;
     case LainoHomeActivity::Item::Readings:
     case LainoHomeActivity::Item::Continue:
     case LainoHomeActivity::Item::App:
@@ -91,6 +91,14 @@ void LainoHomeActivity::buildItems() {
 }
 
 bool LainoHomeActivity::mosaic() const { return SETTINGS.lainoHomeLayout == CrossPointSettings::LAINO_HOME_MOSAIC; }
+
+const uint8_t* LainoHomeActivity::iconAt(const uint8_t index) const {
+  if (items[index] == Item::App) {
+    const uint8_t* logo = lainoAppIcon(summary.apps[itemApp[index]].id);
+    if (logo != nullptr) return logo;
+  }
+  return iconFor(items[index]);
+}
 
 const char* LainoHomeActivity::itemTitle(const uint8_t index) const {
   const Item item = items[index];
@@ -271,7 +279,7 @@ void LainoHomeActivity::drawRow(const int x, const int y, const int width, const
   const int iconX = x + 12;
   const int iconY = y + (height - ICON) / 2;
   if (isSelected) renderer.fillRoundedRect(iconX - 3, iconY - 3, ICON + 6, ICON + 6, 6, Color::White);
-  renderer.drawIcon(iconFor(item), iconX, iconY, ICON);
+  renderer.drawIcon(iconAt(index), iconX, iconY, ICON);
   const int textX = iconX + ICON + 14;
   const int textWidth = x + width - textX - 12;
   char detail[80];
@@ -304,16 +312,19 @@ void LainoHomeActivity::drawTile(const int x, const int y, const int width, cons
                       renderer.truncatedText(UI_10_FONT_ID, title, width - 16).c_str(), !isSelected);
     return;
   }
-  renderer.drawText(UI_12_FONT_ID, x + 12, y + 10,
-                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(index), textWidth).c_str(), !isSelected,
-                    EpdFontFamily::BOLD);
+  if (isSelected) renderer.fillRoundedRect(x + 9, y + 7, ICON + 6, ICON + 6, 6, Color::White);
+  renderer.drawIcon(iconAt(index), x + 12, y + 10, ICON);
+  const int titleX = x + 12 + ICON + 10;
+  renderer.drawText(UI_12_FONT_ID, titleX, y + 10 + (ICON - renderer.getLineHeight(UI_12_FONT_ID)) / 2,
+                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(index), x + width - 12 - titleX).c_str(),
+                    !isSelected, EpdFontFamily::BOLD);
   char detail[80];
   itemDetail(index, detail, sizeof(detail));
   if (item == Item::Hari && summary.next[0] != '\0') {
     std::snprintf(detail, sizeof(detail), "%s · %s", summary.next, summary.priorities[0]);
   }
-  renderer.drawText(SMALL_FONT_ID, x + 12, y + 40, renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(),
-                    !isSelected);
+  renderer.drawText(SMALL_FONT_ID, x + 12, y + 10 + ICON + 6,
+                    renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(), !isSelected);
 }
 
 void LainoHomeActivity::renderList(const int top) {

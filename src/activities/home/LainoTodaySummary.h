@@ -11,6 +11,7 @@ struct TodaySummary {
   static constexpr uint8_t MAX_PRIORITIES = 3;
   static constexpr uint8_t MAX_APPS = 6;
   struct AppLine {
+    char id[17]{};
     char label[25]{};
     char summary[97]{};
   };

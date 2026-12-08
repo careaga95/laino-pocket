@@ -41,6 +41,7 @@ class LainoHomeActivity final : public Activity {
   void moveList(int delta);
   void moveMosaic(int rowDelta, int colDelta);
   [[nodiscard]] bool mosaic() const;
+  [[nodiscard]] const uint8_t* iconAt(uint8_t index) const;
   [[nodiscard]] const char* itemTitle(uint8_t index) const;
   void itemDetail(uint8_t index, char* buffer, size_t capacity) const;
 
