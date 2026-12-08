@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -20,6 +21,7 @@
 #include "PocketPairingTransport.h"
 #include "PocketSnapshotParser.h"
 #include "PocketText.h"
+#include "WifiCredentialStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -28,6 +30,14 @@
 namespace {
 
 bool wifiConnected() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
+
+// Joining WiFi on its own is worth it only with a saved network and enough
+// battery; the same 20% floor guards the sleep-time plugin join in main.cpp.
+bool canJoinSavedWifi() {
+  if (powerManager.getBatteryPercentage() < 20) return false;
+  WIFI_STORE.loadFromFile();
+  return WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid()).has_value();
+}
 
 bool currentUtcEpoch(uint64_t& epoch) {
   time_t now = 0;
@@ -99,7 +109,7 @@ void PocketActivity::onEnter() {
   initialRenderComplete = false;
   reloadCredential();
   if (entry == Entry::Readings) openReadings();
-  autoSyncPending = canSync() && wifiConnected() && refreshDue();
+  autoSyncPending = canSync() && refreshDue() && (wifiConnected() || canJoinSavedWifi());
   requestUpdate();
 }
 
@@ -760,7 +770,7 @@ void PocketActivity::loop() {
 
   if (autoSyncPending && initialRenderComplete) {
     autoSyncPending = false;
-    beginSync(PendingNetworkAction::FullSync);
+    requestSync();
     return;
   }
 
