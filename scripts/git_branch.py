@@ -98,7 +98,7 @@ def inject_version(env):
         # reader objects reusable when the branch or commit changes.
         contents = node.srcnode().get_contents()
         in_pocket = 'activities/pocket' in str(node.srcnode()).replace('\\', '/')
-        if b'CROSSPOINT_VERSION' not in contents and b'PocketActivity.h' not in contents and not in_pocket:
+        if b'CROSSPOINT_VERSION' not in contents and b'pocket/' not in contents and not in_pocket:
             return node
         version_env = build_env.Clone()
         version_env.Append(CPPDEFINES=[('CROSSPOINT_VERSION', f'\\"{version_string}\\"'),
