@@ -21,6 +21,7 @@ constexpr char SELF_PATH[] = "/api/device/pocket/v1/self";
 constexpr char BUNDLE_PATH[] = "/api/device/pocket/v1/bundle";
 constexpr char SNAPSHOT_PATH[] = "/api/device/pocket/v1/snapshot";
 constexpr char READING_PATH[] = "/api/device/pocket/v1/reading";
+constexpr char NOTES_PATH[] = "/api/device/pocket/v1/notes";
 constexpr char APPS_PATH[] = "/api/device/pocket/v1/apps";
 constexpr uint32_t READING_DOWNLOAD_TIMEOUT_MS = 120000;
 
@@ -374,6 +375,21 @@ PocketClientOutcome PairingClient::readingRead(const char* bearer, const Reading
   static constexpr char BODY[] = "{}";
   GatewayResponse gateway{};
   const GatewayRequest request{GatewayMethod::Post, path, BODY, sizeof(BODY) - 1, bearer};
+  PocketClientOutcome outcome = execute(request, cancelled, gateway);
+  if (outcome.result == PocketClientResult::Success && gateway.httpStatus != 200) {
+    outcome.result = PocketClientResult::InvalidResponse;
+  }
+  secureClear(&gateway, sizeof(gateway));
+  return outcome;
+}
+
+PocketClientOutcome PairingClient::notes(const char* bearer, const char* body, const std::size_t bodyLength,
+                                         const std::atomic<bool>& cancelled) {
+  if (!isBase64Url256(bearer, bearer == nullptr ? 0 : std::strlen(bearer)) || body == nullptr || bodyLength == 0) {
+    return {PocketClientResult::InvalidResponse};
+  }
+  GatewayResponse gateway{};
+  const GatewayRequest request{GatewayMethod::Post, NOTES_PATH, body, bodyLength, bearer};
   PocketClientOutcome outcome = execute(request, cancelled, gateway);
   if (outcome.result == PocketClientResult::Success && gateway.httpStatus != 200) {
     outcome.result = PocketClientResult::InvalidResponse;

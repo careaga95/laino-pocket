@@ -129,6 +129,9 @@ class PairingClient {
                                      const std::atomic<bool>& cancelled);
   // Reports a finished item; Hari marks it read or removes it per the owner's setting.
   PocketClientOutcome readingRead(const char* bearer, const ReadingItem& item, const std::atomic<bool>& cancelled);
+  // Uploads the notes outbox body (PocketNotes.h) as stored.
+  PocketClientOutcome notes(const char* bearer, const char* body, std::size_t bodyLength,
+                            const std::atomic<bool>& cancelled);
   // Laino apps document; a Hari without the route answers 404, which callers treat as "no apps".
   PocketClientOutcome apps(const char* bearer, const std::atomic<bool>& cancelled, char* json, std::size_t jsonCapacity,
                            std::size_t& jsonLength);
