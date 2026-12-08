@@ -8,11 +8,14 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <variant>
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/pocket/PocketNotesStore.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "components/icons/book.h"
 #include "components/icons/laino_apps.h"
@@ -43,6 +46,8 @@ const uint8_t* iconFor(const LainoHomeActivity::Item item) {
     case LainoHomeActivity::Item::Continue:
     case LainoHomeActivity::Item::App:
       return BookIcon;
+    case LainoHomeActivity::Item::Note:
+      return NoteAppIcon;
     case LainoHomeActivity::Item::Library:
       return LibraryIcon;
     case LainoHomeActivity::Item::Transfer:
@@ -58,6 +63,8 @@ const uint8_t* iconFor(const LainoHomeActivity::Item item) {
 void LainoHomeActivity::onEnter() {
   Activity::onEnter();
   laino::loadTodaySummary(summary);
+  pendingNotes = summary.synced ? pocket::pendingNoteCount() : 0;
+  noteOutboxFull = pendingNotes >= pocket::MAX_OUTBOX_NOTES;
   loadContinueReading();
   buildItems();
   selected = 0;
@@ -81,10 +88,12 @@ void LainoHomeActivity::buildItems() {
   itemCount = 0;
   items[itemCount++] = Item::Hari;
   if (summary.hasReadings) items[itemCount++] = Item::Readings;
-  for (uint8_t app = 0; app < summary.appCount && itemCount < MAX_ITEMS - 4; ++app) {
+  for (uint8_t app = 0; app < summary.appCount && itemCount < MAX_ITEMS - 5; ++app) {
     itemApp[itemCount] = app;
     items[itemCount++] = Item::App;
   }
+  // Quick notes need a paired Hari to reach; they wait on SD until the next sync.
+  if (summary.synced) items[itemCount++] = Item::Note;
   if (!continuePath.empty()) items[itemCount++] = Item::Continue;
   items[itemCount++] = Item::Library;
   items[itemCount++] = Item::Transfer;
@@ -109,6 +118,8 @@ const char* LainoHomeActivity::itemTitle(const uint8_t index) const {
       return tr(STR_LAINO_HARI);
     case Item::Readings:
       return tr(STR_LAINO_READINGS);
+    case Item::Note:
+      return tr(STR_LAINO_NOTE);
     case Item::Continue:
       return continueTitle.c_str();
     case Item::Library:
@@ -137,12 +148,38 @@ void LainoHomeActivity::itemDetail(const uint8_t index, char* buffer, const size
   } else if (item == Item::Readings) {
     std::snprintf(buffer, capacity, tr(STR_LAINO_READINGS_SUMMARY_FORMAT), static_cast<unsigned>(summary.readingsLocal),
                   static_cast<unsigned>(summary.readingsMissing));
+  } else if (item == Item::Note) {
+    if (noteOutboxFull)
+      copyText(buffer, capacity, tr(STR_LAINO_NOTE_FULL));
+    else if (pendingNotes > 0)
+      std::snprintf(buffer, capacity, tr(STR_LAINO_NOTE_PENDING_FORMAT), static_cast<unsigned>(pendingNotes));
+    else
+      copyText(buffer, capacity, tr(STR_LAINO_NOTE_HINT));
   } else if (item == Item::Continue) {
     if (continuePercent >= 0)
       std::snprintf(buffer, capacity, "%s · %d%%", tr(STR_LAINO_CONTINUE), continuePercent);
     else
       copyText(buffer, capacity, tr(STR_LAINO_CONTINUE));
   }
+}
+
+void LainoHomeActivity::writeNote() {
+  if (pendingNotes >= pocket::MAX_OUTBOX_NOTES) {
+    noteOutboxFull = true;
+    requestUpdate();
+    return;
+  }
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_LAINO_NOTE), "",
+                                                           pocket::MAX_NOTE_TEXT_BYTES);
+  if (!keyboard) return;
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+    if (result.isCancelled) return;
+    const auto* entry = std::get_if<KeyboardResult>(&result.data);
+    if (entry == nullptr || entry->text.empty()) return;
+    if (pocket::queueNote(pocket::NoteKind::Note, entry->text.c_str(), nullptr)) ++pendingNotes;
+    noteOutboxFull = pendingNotes >= pocket::MAX_OUTBOX_NOTES;
+    requestUpdate();
+  });
 }
 
 void LainoHomeActivity::activate(const uint8_t index) {
@@ -155,6 +192,9 @@ void LainoHomeActivity::activate(const uint8_t index) {
       break;
     case Item::Readings:
       activityManager.goToPocket(true);
+      break;
+    case Item::Note:
+      writeNote();
       break;
     case Item::Continue:
       activityManager.goToReader(continuePath);

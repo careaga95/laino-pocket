@@ -12,7 +12,7 @@ namespace pocket {
 // lacks, then read receipts for finished items. Pure state so it is host-testable; the activity
 // owns the workers and only asks the plan what comes next.
 
-enum class SyncStepKind : uint8_t { None, Snapshot, Manifest, Apps, Download, ReadReceipt };
+enum class SyncStepKind : uint8_t { None, Snapshot, Manifest, Apps, Notes, Download, ReadReceipt };
 
 struct SyncStep {
   SyncStepKind kind = SyncStepKind::None;
@@ -38,8 +38,9 @@ struct ReadingItemState {
 
 class SyncPlan {
  public:
-  // Snapshot, then manifest; downloads and receipts are added once the manifest is stored.
-  void startFull();
+  // Snapshot, manifest, apps, then the notes outbox when it has notes; downloads and receipts
+  // are added once the manifest is stored.
+  void startFull(bool sendNotes = false);
   // Manifest only (the Reading list's own refresh); downloads and receipts follow the same way.
   void startReadings();
   // A single download the user asked for from the Reading list.
@@ -58,7 +59,7 @@ class SyncPlan {
   void clear();
 
  private:
-  static constexpr size_t CAPACITY = 3 + MAX_SYNC_DOWNLOADS + MAX_READING_ITEMS;
+  static constexpr size_t CAPACITY = 4 + MAX_SYNC_DOWNLOADS + MAX_READING_ITEMS;
   SyncStep steps[CAPACITY]{};
   uint8_t count = 0;
   uint8_t position = 0;

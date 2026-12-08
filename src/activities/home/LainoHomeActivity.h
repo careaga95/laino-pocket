@@ -13,7 +13,7 @@
 // entry and kept as a few hundred bytes; the full snapshot is released.
 class LainoHomeActivity final : public Activity {
  public:
-  enum class Item : uint8_t { Hari, Readings, App, Continue, Library, Transfer, Settings };
+  enum class Item : uint8_t { Hari, Readings, App, Note, Continue, Library, Transfer, Settings };
 
   explicit LainoHomeActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
       : Activity("Home", renderer, mappedInput) {}
@@ -24,7 +24,7 @@ class LainoHomeActivity final : public Activity {
   bool isHomeActivity() const override { return true; }
 
  private:
-  static constexpr uint8_t MAX_ITEMS = 6 + laino::TodaySummary::MAX_APPS;
+  static constexpr uint8_t MAX_ITEMS = 7 + laino::TodaySummary::MAX_APPS;
 
   laino::TodaySummary summary;
   std::string continuePath;
@@ -32,12 +32,15 @@ class LainoHomeActivity final : public Activity {
   int continuePercent = -1;
   Item items[MAX_ITEMS]{};
   uint8_t itemApp[MAX_ITEMS]{};  // app index for Item::App rows
+  uint8_t pendingNotes = 0;      // quick notes waiting for the next sync
+  bool noteOutboxFull = false;
   uint8_t itemCount = 0;
   uint8_t selected = 0;
 
   void loadContinueReading();
   void buildItems();
   void activate(uint8_t index);
+  void writeNote();
   void moveList(int delta);
   void moveMosaic(int rowDelta, int colDelta);
   [[nodiscard]] bool mosaic() const;
