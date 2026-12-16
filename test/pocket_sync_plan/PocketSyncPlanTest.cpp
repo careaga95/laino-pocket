@@ -126,3 +126,22 @@ TEST(PocketSyncPlan, SingleDownloadPlansNothingElse) {
   plan.planReadingWork(items, 1);
   EXPECT_FALSE(plan.active());
 }
+
+TEST(PocketSyncPlan, FullSyncSendsWaitingNotesAfterApps) {
+  SyncPlan plan;
+  plan.startFull(true);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
+  EXPECT_EQ(plan.current().kind, SyncStepKind::Apps);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
+  EXPECT_EQ(plan.current().kind, SyncStepKind::Notes);
+  plan.finishCurrent(SyncStepOutcome::Failed);
+  EXPECT_FALSE(plan.active());
+  EXPECT_EQ(plan.failedSteps(), 1);
+
+  plan.startFull(false);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
+  plan.finishCurrent(SyncStepOutcome::Succeeded);
+  EXPECT_FALSE(plan.active());
+}

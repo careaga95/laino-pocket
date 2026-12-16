@@ -52,6 +52,7 @@
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/pocket/PocketNotesStore.h"
 #include "activities/settings/TextSettingsActivity.h"
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
@@ -565,6 +566,8 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     bool exported = false;
     if (addResult == ClippingStore::AddResult::Added) {
       exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
+      // Laino hook: the highlight also goes to Hari's Notebook on the next Pocket sync.
+      pocket::queueNote(pocket::NoteKind::Highlight, clipping.text.c_str(), bookTitle.c_str());
     }
     clippingMessage = addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
                       : exported                                          ? StrId::STR_CLIPPING_SAVED

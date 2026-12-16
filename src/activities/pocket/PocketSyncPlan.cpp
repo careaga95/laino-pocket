@@ -15,11 +15,12 @@ void SyncPlan::push(const SyncStepKind kind, const uint8_t itemIndex) {
   steps[count++] = SyncStep{kind, itemIndex};
 }
 
-void SyncPlan::startFull() {
+void SyncPlan::startFull(const bool sendNotes) {
   clear();
   push(SyncStepKind::Snapshot);
   push(SyncStepKind::Manifest);
   push(SyncStepKind::Apps);
+  if (sendNotes) push(SyncStepKind::Notes);
 }
 
 void SyncPlan::startReadings() {

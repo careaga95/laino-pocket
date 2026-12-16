@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -16,10 +17,12 @@
 
 #include "MappedInputManager.h"
 #include "PocketList.h"
+#include "PocketNotesStore.h"
 #include "PocketPairingActivity.h"
 #include "PocketPairingTransport.h"
 #include "PocketSnapshotParser.h"
 #include "PocketText.h"
+#include "WifiCredentialStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -28,6 +31,14 @@
 namespace {
 
 bool wifiConnected() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
+
+// Joining WiFi on its own is worth it only with a saved network and enough
+// battery; the same 20% floor guards the sleep-time plugin join in main.cpp.
+bool canJoinSavedWifi() {
+  if (powerManager.getBatteryPercentage() < 20) return false;
+  WIFI_STORE.loadFromFile();
+  return WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid()).has_value();
+}
 
 bool currentUtcEpoch(uint64_t& epoch) {
   time_t now = 0;
@@ -99,7 +110,7 @@ void PocketActivity::onEnter() {
   initialRenderComplete = false;
   reloadCredential();
   if (entry == Entry::Readings) openReadings();
-  autoSyncPending = canSync() && wifiConnected() && refreshDue();
+  autoSyncPending = canSync() && refreshDue() && (wifiConnected() || canJoinSavedWifi());
   requestUpdate();
 }
 
@@ -195,7 +206,7 @@ void PocketActivity::beginSync(const PendingNetworkAction action) {
   openAfterDownload = false;
   switch (action) {
     case PendingNetworkAction::FullSync:
-      syncPlan.startFull();
+      syncPlan.startFull(pocket::pendingNoteCount() > 0);
       break;
     case PendingNetworkAction::ReadingManifest:
       syncPlan.startReadings();
@@ -223,6 +234,8 @@ void PocketActivity::runNextSyncStep() {
       started = startReadingWorker(pocket::ReadingWorkerOperation::Manifest, nullptr);
     } else if (step.kind == pocket::SyncStepKind::Apps) {
       started = startReadingWorker(pocket::ReadingWorkerOperation::Apps, nullptr);
+    } else if (step.kind == pocket::SyncStepKind::Notes) {
+      started = startReadingWorker(pocket::ReadingWorkerOperation::Notes, nullptr);
     } else {
       pocket::ReadingItem item{};
       if (!loadReadingItem(step.itemIndex, item)) {
@@ -437,6 +450,8 @@ void PocketActivity::runReadingWorker(pocket::ReadingWorkerContext* context) {
       context->jsonLength = static_cast<uint16_t>(jsonLength);
     } else if (context->operation == pocket::ReadingWorkerOperation::ReadReceipt) {
       context->outcome = client.readingRead(bearer, context->item, context->cancelled);
+    } else if (context->operation == pocket::ReadingWorkerOperation::Notes) {
+      context->outcome = client.notes(bearer, context->json, context->jsonLength, context->cancelled);
     } else {
       pocket::PocketReadingFileSink sink(context->item);
       context->outcome = client.readingContent(bearer, context->item, sink, context->cancelled);
@@ -519,6 +534,10 @@ bool PocketActivity::startReadingWorker(const pocket::ReadingWorkerOperation ope
   readingWorkerContext->operation = operation;
   readingWorkerContext->credential = credential;
   readingWorkerContext->item = selected;
+  if (operation == pocket::ReadingWorkerOperation::Notes) {
+    const size_t length = pocket::loadNotesBody(readingWorkerContext->json, sizeof(readingWorkerContext->json));
+    readingWorkerContext->jsonLength = static_cast<uint16_t>(length);
+  }
   if (!readingWorkerContext->lifecycle.begin()) {
     readingWorkerContext->releaseReference();
     readingWorkerContext = nullptr;
@@ -687,6 +706,20 @@ void PocketActivity::processReadingWorkerResult() {
     return;
   }
 
+  if (operation == pocket::ReadingWorkerOperation::Notes) {
+    // Hari files each note once, so a retried upload after a lost answer is harmless.
+    if (succeeded) {
+      pocket::clearNotes();
+      syncPlan.finishCurrent(pocket::SyncStepOutcome::Succeeded);
+    } else {
+      LOG_ERR("PKT", "Notes upload failed result=%s http=%d", pocket::pocketClientResultName(outcome.result),
+              static_cast<int>(outcome.httpStatus));
+      finishFailedStep(outcome, false, downloadResult);
+    }
+    runNextSyncStep();
+    return;
+  }
+
   // Hari answers 404 when the item is already gone (removed after an earlier receipt).
   const bool receiptDone = operation == pocket::ReadingWorkerOperation::ReadReceipt &&
                            (succeeded || (outcome.httpStatus == 404 && std::strcmp(outcome.error, "not_found") == 0));
@@ -760,7 +793,7 @@ void PocketActivity::loop() {
 
   if (autoSyncPending && initialRenderComplete) {
     autoSyncPending = false;
-    beginSync(PendingNetworkAction::FullSync);
+    requestSync();
     return;
   }
 

@@ -29,6 +29,7 @@
 #include "activities/home/LainoTodaySummary.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
+#include "components/icons/laino_apps.h"
 #include "components/icons/laino_mark.h"
 #include "fontIds.h"
 #include "images/Logo120.h"
@@ -897,6 +898,26 @@ void SleepActivity::renderLainoTodaySleepScreen() const {
     }
     y += 12;
   }
+
+  // Each Laino app: its logo, its summary and its first item (Lotu sends the
+  // most urgent renewal first). Stops before the footer.
+  for (uint8_t index = 0; index < summary.appCount && y + 70 < height - 150; ++index) {
+    const auto& app = summary.apps[index];
+    const uint8_t* logo = lainoAppIcon(app.id);
+    const int textX = logo == nullptr ? side : side + 44;
+    const int appWidth = textWidth - (textX - side);
+    if (logo != nullptr) renderer.drawIcon(logo, side, y + 2, 32);
+    char head[128];
+    std::snprintf(head, sizeof(head), "%s · %s", app.label, app.summary);
+    renderer.drawText(UI_10_FONT_ID, textX, y, renderer.truncatedText(UI_10_FONT_ID, head, appWidth).c_str(), true,
+                      EpdFontFamily::BOLD);
+    if (app.top[0] != '\0') {
+      renderer.drawText(SMALL_FONT_ID, textX, y + 26, renderer.truncatedText(SMALL_FONT_ID, app.top, appWidth).c_str(),
+                        true);
+    }
+    y += 52;
+  }
+  if (summary.appCount > 0) y += 6;
 
   renderer.fillRect(side, y, textWidth, 1);
   y += 18;

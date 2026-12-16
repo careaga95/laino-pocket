@@ -8,14 +8,17 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <variant>
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/pocket/PocketNotesStore.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "components/icons/book.h"
-#include "components/icons/laino_mark.h"
+#include "components/icons/laino_apps.h"
 #include "components/icons/library.h"
 #include "components/icons/settings2.h"
 #include "components/icons/transfer.h"
@@ -23,6 +26,7 @@
 #include "util/BookProgress.h"
 
 namespace {
+constexpr unsigned long URGENT_HOLD_MS = 1000;
 
 constexpr int SIDE = 16;
 constexpr int ICON = 32;
@@ -37,11 +41,13 @@ void copyText(char* destination, const size_t capacity, const char* source) {
 const uint8_t* iconFor(const LainoHomeActivity::Item item) {
   switch (item) {
     case LainoHomeActivity::Item::Hari:
-      return LainoMarkIcon;
+      return HariAppIcon;
     case LainoHomeActivity::Item::Readings:
     case LainoHomeActivity::Item::Continue:
     case LainoHomeActivity::Item::App:
       return BookIcon;
+    case LainoHomeActivity::Item::Note:
+      return NoteAppIcon;
     case LainoHomeActivity::Item::Library:
       return LibraryIcon;
     case LainoHomeActivity::Item::Transfer:
@@ -57,6 +63,8 @@ const uint8_t* iconFor(const LainoHomeActivity::Item item) {
 void LainoHomeActivity::onEnter() {
   Activity::onEnter();
   laino::loadTodaySummary(summary);
+  pendingNotes = summary.synced ? pocket::pendingNoteCount() : 0;
+  noteOutboxFull = pendingNotes >= pocket::MAX_OUTBOX_NOTES;
   loadContinueReading();
   buildItems();
   selected = 0;
@@ -80,10 +88,12 @@ void LainoHomeActivity::buildItems() {
   itemCount = 0;
   items[itemCount++] = Item::Hari;
   if (summary.hasReadings) items[itemCount++] = Item::Readings;
-  for (uint8_t app = 0; app < summary.appCount && itemCount < MAX_ITEMS - 4; ++app) {
+  for (uint8_t app = 0; app < summary.appCount && itemCount < MAX_ITEMS - 5; ++app) {
     itemApp[itemCount] = app;
     items[itemCount++] = Item::App;
   }
+  // Quick notes need a paired Hari to reach; they wait on SD until the next sync.
+  if (summary.synced) items[itemCount++] = Item::Note;
   if (!continuePath.empty()) items[itemCount++] = Item::Continue;
   items[itemCount++] = Item::Library;
   items[itemCount++] = Item::Transfer;
@@ -91,6 +101,14 @@ void LainoHomeActivity::buildItems() {
 }
 
 bool LainoHomeActivity::mosaic() const { return SETTINGS.lainoHomeLayout == CrossPointSettings::LAINO_HOME_MOSAIC; }
+
+const uint8_t* LainoHomeActivity::iconAt(const uint8_t index) const {
+  if (items[index] == Item::App) {
+    const uint8_t* logo = lainoAppIcon(summary.apps[itemApp[index]].id);
+    if (logo != nullptr) return logo;
+  }
+  return iconFor(items[index]);
+}
 
 const char* LainoHomeActivity::itemTitle(const uint8_t index) const {
   const Item item = items[index];
@@ -100,6 +118,8 @@ const char* LainoHomeActivity::itemTitle(const uint8_t index) const {
       return tr(STR_LAINO_HARI);
     case Item::Readings:
       return tr(STR_LAINO_READINGS);
+    case Item::Note:
+      return tr(STR_LAINO_NOTE);
     case Item::Continue:
       return continueTitle.c_str();
     case Item::Library:
@@ -128,12 +148,38 @@ void LainoHomeActivity::itemDetail(const uint8_t index, char* buffer, const size
   } else if (item == Item::Readings) {
     std::snprintf(buffer, capacity, tr(STR_LAINO_READINGS_SUMMARY_FORMAT), static_cast<unsigned>(summary.readingsLocal),
                   static_cast<unsigned>(summary.readingsMissing));
+  } else if (item == Item::Note) {
+    if (noteOutboxFull)
+      copyText(buffer, capacity, tr(STR_LAINO_NOTE_FULL));
+    else if (pendingNotes > 0)
+      std::snprintf(buffer, capacity, tr(STR_LAINO_NOTE_PENDING_FORMAT), static_cast<unsigned>(pendingNotes));
+    else
+      copyText(buffer, capacity, tr(STR_LAINO_NOTE_HINT));
   } else if (item == Item::Continue) {
     if (continuePercent >= 0)
       std::snprintf(buffer, capacity, "%s · %d%%", tr(STR_LAINO_CONTINUE), continuePercent);
     else
       copyText(buffer, capacity, tr(STR_LAINO_CONTINUE));
   }
+}
+
+void LainoHomeActivity::writeNote() {
+  if (pendingNotes >= pocket::MAX_OUTBOX_NOTES) {
+    noteOutboxFull = true;
+    requestUpdate();
+    return;
+  }
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_LAINO_NOTE), "",
+                                                           pocket::MAX_NOTE_TEXT_BYTES);
+  if (!keyboard) return;
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+    if (result.isCancelled) return;
+    const auto* entry = std::get_if<KeyboardResult>(&result.data);
+    if (entry == nullptr || entry->text.empty()) return;
+    if (pocket::queueNote(pocket::NoteKind::Note, entry->text.c_str(), nullptr)) ++pendingNotes;
+    noteOutboxFull = pendingNotes >= pocket::MAX_OUTBOX_NOTES;
+    requestUpdate();
+  });
 }
 
 void LainoHomeActivity::activate(const uint8_t index) {
@@ -146,6 +192,9 @@ void LainoHomeActivity::activate(const uint8_t index) {
       break;
     case Item::Readings:
       activityManager.goToPocket(true);
+      break;
+    case Item::Note:
+      writeNote();
       break;
     case Item::Continue:
       activityManager.goToReader(continuePath);
@@ -219,6 +268,16 @@ void LainoHomeActivity::moveMosaic(const int rowDelta, const int colDelta) {
 
 void LainoHomeActivity::loop() {
   using Button = MappedInputManager::Button;
+  // Hold OK: open the most urgent app. Hari lists apps most urgent first, so
+  // that is the first one; with no apps synced, fall back to Hari's Today.
+  if (mappedInput.wasLongPressed(Button::Confirm, URGENT_HOLD_MS)) {
+    if (summary.appCount > 0) {
+      activityManager.goToLainoApp(0);
+    } else {
+      activityManager.goToPocket();
+    }
+    return;
+  }
   if (mappedInput.wasReleased(Button::Confirm)) {
     if (selected < itemCount) activate(selected);
     return;
@@ -271,7 +330,7 @@ void LainoHomeActivity::drawRow(const int x, const int y, const int width, const
   const int iconX = x + 12;
   const int iconY = y + (height - ICON) / 2;
   if (isSelected) renderer.fillRoundedRect(iconX - 3, iconY - 3, ICON + 6, ICON + 6, 6, Color::White);
-  renderer.drawIcon(iconFor(item), iconX, iconY, ICON);
+  renderer.drawIcon(iconAt(index), iconX, iconY, ICON);
   const int textX = iconX + ICON + 14;
   const int textWidth = x + width - textX - 12;
   char detail[80];
@@ -304,16 +363,19 @@ void LainoHomeActivity::drawTile(const int x, const int y, const int width, cons
                       renderer.truncatedText(UI_10_FONT_ID, title, width - 16).c_str(), !isSelected);
     return;
   }
-  renderer.drawText(UI_12_FONT_ID, x + 12, y + 10,
-                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(index), textWidth).c_str(), !isSelected,
-                    EpdFontFamily::BOLD);
+  if (isSelected) renderer.fillRoundedRect(x + 9, y + 7, ICON + 6, ICON + 6, 6, Color::White);
+  renderer.drawIcon(iconAt(index), x + 12, y + 10, ICON);
+  const int titleX = x + 12 + ICON + 10;
+  renderer.drawText(UI_12_FONT_ID, titleX, y + 10 + (ICON - renderer.getLineHeight(UI_12_FONT_ID)) / 2,
+                    renderer.truncatedText(UI_12_FONT_ID, itemTitle(index), x + width - 12 - titleX).c_str(),
+                    !isSelected, EpdFontFamily::BOLD);
   char detail[80];
   itemDetail(index, detail, sizeof(detail));
   if (item == Item::Hari && summary.next[0] != '\0') {
     std::snprintf(detail, sizeof(detail), "%s · %s", summary.next, summary.priorities[0]);
   }
-  renderer.drawText(SMALL_FONT_ID, x + 12, y + 40, renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(),
-                    !isSelected);
+  renderer.drawText(SMALL_FONT_ID, x + 12, y + 10 + ICON + 6,
+                    renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(), !isSelected);
 }
 
 void LainoHomeActivity::renderList(const int top) {

@@ -566,18 +566,32 @@ void setupDisplayAndFonts(bool seamless = false) {
 // Laino fork: devices updated from CrossPoint or Pocket 1.x keep their saved
 // theme and sleep screen, so switch them to the Laino ones once. A marker file
 // records that it ran; later choices in Settings are kept.
-void applyLainoDefaultsOnce() {
-  constexpr char marker[] = "/.crosspoint/laino-defaults-v1";
-  if (!Storage.ready() || Storage.exists(marker)) return;
-  SETTINGS.uiTheme = CrossPointSettings::LAINO;
-  SETTINGS.sleepScreen = CrossPointSettings::LAINO_TODAY;
-  SETTINGS.saveToFile();
+void writeMarker(const char* path) {
   HalFile file;
-  if (Storage.openFileForWrite("MAIN", marker, file)) {
+  if (Storage.openFileForWrite("MAIN", path, file)) {
     file.write(reinterpret_cast<const uint8_t*>("1"), 1);
     file.close();
   }
-  LOG_INF("MAIN", "Applied Laino theme and sleep screen defaults");
+}
+
+// One-time Laino defaults; each step has its own marker so later steps reach
+// devices that already took the earlier ones, and a user's later change sticks.
+void applyLainoDefaultsOnce() {
+  if (!Storage.ready()) return;
+  constexpr char themeMarker[] = "/.crosspoint/laino-defaults-v1";
+  constexpr char spanishMarker[] = "/.crosspoint/laino-defaults-v2";
+  const bool needTheme = !Storage.exists(themeMarker);
+  const bool needSpanish = !Storage.exists(spanishMarker);
+  if (!needTheme && !needSpanish) return;
+  if (needTheme) {
+    SETTINGS.uiTheme = CrossPointSettings::LAINO;
+    SETTINGS.sleepScreen = CrossPointSettings::LAINO_TODAY;
+  }
+  if (needSpanish) SETTINGS.language = static_cast<uint8_t>(Language::ES);
+  SETTINGS.saveToFile();
+  if (needTheme) writeMarker(themeMarker);
+  if (needSpanish) writeMarker(spanishMarker);
+  LOG_INF("MAIN", "Applied Laino defaults (theme %d, Spanish %d)", needTheme, needSpanish);
 }
 
 void setup() {
@@ -685,7 +699,12 @@ void setup() {
   RECENT_BOOKS.loadFromFile();
   I18N.setLanguage(static_cast<Language>(SETTINGS.language));
   KOREADER_STORE.loadFromFile();
-  OPDS_STORE.loadFromFile();
+  if (!OPDS_STORE.loadFromFile() && Storage.exists(OpdsServerStore::getFilePath())) {
+    // An unreadable catalog list fails on every boot; keep it aside so the
+    // next save starts clean (Laino devices carried one over from 1.x).
+    Storage.rename(OpdsServerStore::getFilePath(), "/.crosspoint/opds.json.unreadable");
+    LOG_ERR("MAIN", "Moved unreadable OPDS catalog list aside");
+  }
   OPDS_TOKENS.loadFromFile();
   LCP_PASSPHRASES.loadFromFile();
   UITheme::getInstance().reload();

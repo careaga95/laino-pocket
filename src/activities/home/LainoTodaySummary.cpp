@@ -66,8 +66,13 @@ void loadTodaySummary(TodaySummary& summary) {
     if (cache.loadBest(apps).result == pocket::CacheResult::Success) {
       for (uint8_t index = 0; index < apps.appCount && summary.appCount < TodaySummary::MAX_APPS; ++index) {
         auto& line = summary.apps[summary.appCount++];
+        copyText(line.id, sizeof(line.id), apps.apps[index].id);
         copyText(line.label, sizeof(line.label), apps.apps[index].label);
         copyText(line.summary, sizeof(line.summary), apps.apps[index].summary);
+        if (const auto* first = apps.itemAt(apps.apps[index], 0)) {
+          std::snprintf(line.top, sizeof(line.top), "%s%s%s", first->title, first->subtitle[0] != '\0' ? " · " : "",
+                        first->subtitle);
+        }
       }
     }
   }
