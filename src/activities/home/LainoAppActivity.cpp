@@ -8,8 +8,10 @@
 #include <string>
 #include <vector>
 
+#include "LainoNoteActivity.h"
 #include "MappedInputManager.h"
 #include "activities/pocket/PocketAppsCache.h"
+#include "activities/pocket/PocketNotesStore.h"
 #include "activities/pocket/PocketSdCacheStorage.h"
 #include "components/UITheme.h"
 #include "components/icons/laino_apps.h"
@@ -23,6 +25,33 @@ void LainoAppActivity::onEnter() {
   page = 0;
   pageCount = 1;
   requestUpdate();
+}
+
+void LainoAppActivity::writeNote() {
+  const auto* entry = loaded ? app() : nullptr;
+  if (entry == nullptr) return;
+  if (pocket::pendingNoteCount() >= pocket::MAX_OUTBOX_NOTES) {
+    outboxFull = true;
+    requestUpdate();
+    return;
+  }
+  // The items on this page, then the app itself: the note is sent with what
+  // it is about ("Lotu · Grupo Alfa"), so Hari files it with context.
+  std::vector<LainoNoteActivity::Option> options;
+  for (int index = pageFirst; index < pageFirst + pageItems; ++index) {
+    const auto* item = document.itemAt(*entry, static_cast<size_t>(index));
+    if (item == nullptr) break;
+    options.push_back({item->title, "", std::string(entry->label) + " · " + item->title});
+  }
+  char general[64];
+  std::snprintf(general, sizeof(general), tr(STR_LAINO_NOTE_GENERAL), entry->label);
+  options.push_back({general, "", entry->label});
+  auto note = makeUniqueNoThrow<LainoNoteActivity>(renderer, mappedInput, tr(STR_LAINO_NOTE), std::move(options));
+  if (!note) return;
+  startActivityForResult(std::move(note), [this](const ActivityResult& result) {
+    noteSaved = !result.isCancelled;
+    requestUpdate();
+  });
 }
 
 void LainoAppActivity::onExit() {
@@ -39,15 +68,21 @@ void LainoAppActivity::loop() {
     onGoHome();
     return;
   }
+  if (mappedInput.wasReleased(Button::Confirm)) {
+    writeNote();
+    return;
+  }
   if (pageCount <= 1) return;
   if (mappedInput.wasReleased(Button::Up) || mappedInput.wasReleased(Button::Left)) {
     if (page > 0) {
       --page;
+      noteSaved = false;
       requestUpdate();
     }
   } else if (mappedInput.wasReleased(Button::Down) || mappedInput.wasReleased(Button::Right)) {
     if (page + 1 < pageCount) {
       ++page;
+      noteSaved = false;
       requestUpdate();
     }
   }
@@ -89,6 +124,7 @@ void LainoAppActivity::render(RenderLock&&) {
     const int bottom = content.y + content.height - counterHeight;
     int pageIndex = 0;
     int y = content.y;
+    pageItems = 0;
     for (size_t index = 0; index < entry->itemCount; ++index) {
       const auto* item = document.itemAt(*entry, index);
       if (item == nullptr) break;
@@ -103,6 +139,8 @@ void LainoAppActivity::render(RenderLock&&) {
         y = content.y;
       }
       if (pageIndex == page) {
+        if (pageItems == 0) pageFirst = static_cast<int>(index);
+        ++pageItems;
         int lineY = y + PAD;
         for (const auto& line : title) {
           renderer.drawText(UI_12_FONT_ID, content.x, lineY, line.c_str(), true, EpdFontFamily::BOLD);
@@ -118,14 +156,19 @@ void LainoAppActivity::render(RenderLock&&) {
     }
     pageCount = pageIndex + 1;
     if (page >= pageCount) page = pageCount - 1;
-    if (pageCount > 1) {
+    if (noteSaved || outboxFull) {
+      renderer.drawCenteredText(SMALL_FONT_ID, bottom + 6,
+                                outboxFull ? tr(STR_LAINO_NOTE_FULL) : tr(STR_LAINO_NOTE_SAVED), true,
+                                EpdFontFamily::BOLD);
+    } else if (pageCount > 1) {
       char counter[16];
       std::snprintf(counter, sizeof(counter), "%d/%d", page + 1, pageCount);
       renderer.drawCenteredText(SMALL_FONT_ID, bottom + 6, counter, true);
     }
   }
   const bool paged = pageCount > 1;
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", paged ? "<" : "", paged ? ">" : "");
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), entry != nullptr ? tr(STR_LAINO_NOTE) : "", paged ? "<" : "",
+                                            paged ? ">" : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }

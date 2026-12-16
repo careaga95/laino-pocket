@@ -13,11 +13,11 @@
 #include <variant>
 
 #include "CrossPointSettings.h"
+#include "LainoNoteActivity.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
 #include "activities/pocket/PocketNotesStore.h"
-#include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "components/icons/book.h"
 #include "components/icons/laino_apps.h"
@@ -191,14 +191,12 @@ void LainoHomeActivity::writeNote() {
     requestUpdate();
     return;
   }
-  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_LAINO_NOTE), "",
-                                                           pocket::MAX_NOTE_TEXT_BYTES);
-  if (!keyboard) return;
-  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
+  auto note =
+      makeUniqueNoThrow<LainoNoteActivity>(renderer, mappedInput, tr(STR_LAINO_NOTE), LainoNoteActivity::templates());
+  if (!note) return;
+  startActivityForResult(std::move(note), [this](const ActivityResult& result) {
     if (result.isCancelled) return;
-    const auto* entry = std::get_if<KeyboardResult>(&result.data);
-    if (entry == nullptr || entry->text.empty()) return;
-    if (pocket::queueNote(pocket::NoteKind::Note, entry->text.c_str(), nullptr)) ++pendingNotes;
+    ++pendingNotes;
     noteOutboxFull = pendingNotes >= pocket::MAX_OUTBOX_NOTES;
     requestUpdate();
   });
