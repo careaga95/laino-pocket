@@ -33,6 +33,20 @@ TEST(PocketApps, ParsesAppsWithItems) {
   EXPECT_EQ(document.itemAt(*document.appAt(1), 0), nullptr);
 }
 
+TEST(PocketApps, ReadsOptionalUrgencyAndIgnoresBadValues) {
+  AppsDocument document;
+  const std::string json = R"({"protocolVersion":1,"generatedAtEpoch":5,"apps":[)"
+                           R"({"id":"ludo","label":"Ludo","summary":"Faltan 2 picks","urgency":2},)"
+                           R"({"id":"lotu","label":"Lotu","summary":"x","urgency":7},)"
+                           R"({"id":"diru","label":"Diru","summary":"y","urgency":"alta"},)"
+                           R"({"id":"hoy","label":"Hoy","summary":"z"}]})";
+  ASSERT_EQ(parse(json, document), AppsParseResult::Success);
+  EXPECT_EQ(document.appAt(0)->urgency, 2);
+  EXPECT_EQ(document.appAt(1)->urgency, 0);
+  EXPECT_EQ(document.appAt(2)->urgency, 0);
+  EXPECT_EQ(document.appAt(3)->urgency, 0);
+}
+
 TEST(PocketApps, AcceptsNoApps) {
   AppsDocument document;
   EXPECT_EQ(parse(R"({"protocolVersion":1,"generatedAtEpoch":5,"apps":[]})", document), AppsParseResult::Success);

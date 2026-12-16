@@ -79,6 +79,7 @@ struct TodayContract {
   uint32_t counts[MAX_SNAPSHOT_SECTIONS]{};
   uint8_t priorityCount = 0;
   bool hasNextMeeting = false;
+  uint64_t nextMeetingStartsAtEpoch = 0;
 };
 
 SnapshotParseResult parseToday(JsonVariantConst value, TodayContract& today) {
@@ -92,6 +93,9 @@ SnapshotParseResult parseToday(JsonVariantConst value, TodayContract& today) {
     if (result != SnapshotParseResult::Success) return result;
     today.hasNextMeeting = true;
   }
+  // Optional and newer than protocol 2: anything but a positive number reads as unknown.
+  const JsonVariantConst startsAt = object["nextMeetingStartsAtEpoch"];
+  if (startsAt.is<uint64_t>()) today.nextMeetingStartsAtEpoch = startsAt.as<uint64_t>();
 
   JsonVariantConst prioritiesValue = object["priorities"];
   if (!prioritiesValue.is<JsonArrayConst>()) return SnapshotParseResult::MissingRequiredField;
@@ -231,6 +235,7 @@ SnapshotParseResult parsePocketSnapshot(const char* json, const size_t jsonLengt
   }
   if (today.hasNextMeeting) {
     parsed.nextMeetingIndex = findItemIndex(parsed, SnapshotSectionId::Agenda, today.nextMeetingId);
+    parsed.nextMeetingStartsAtEpoch = today.nextMeetingStartsAtEpoch;
     if (parsed.nextMeetingIndex == INVALID_SNAPSHOT_ITEM_INDEX) return SnapshotParseResult::InvalidValue;
   }
   for (size_t index = 0; index < today.priorityCount; ++index) {

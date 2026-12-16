@@ -30,6 +30,7 @@ struct AppEntry {
   char summary[MAX_APP_SUMMARY_BYTES + 1]{};
   uint8_t firstItem = 0;
   uint8_t itemCount = 0;
+  uint8_t urgency = 0;  // optional: 1 = soon, 2 = now; Hari lists the most urgent first
 };
 
 struct AppsDocument {

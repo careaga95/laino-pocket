@@ -365,6 +365,15 @@ void ActivityManager::goToPocket(const bool readings) {
   replaceActivity(std::move(activity));
 }
 
+void ActivityManager::refreshHomeFromHari() {
+  auto activity = makeUniqueNoThrow<PocketActivity>(renderer, mappedInput, PocketActivity::Entry::RefreshHome);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: PocketActivity refresh");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
 void ActivityManager::goToLainoApp(const uint8_t appIndex) {
   auto activity = makeUniqueNoThrow<LainoAppActivity>(renderer, mappedInput, appIndex);
   if (!activity) {

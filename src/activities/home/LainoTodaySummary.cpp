@@ -31,8 +31,10 @@ void loadTodaySummary(TodaySummary& summary) {
     } else if (cache.loadBest(*snapshot).result == pocket::CacheResult::Success && !snapshot->fixture) {
       summary.synced = true;
       summary.generatedAtEpoch = snapshot->generatedAtEpoch;
+      summary.refreshAfterEpoch = snapshot->refreshAfterEpoch;
       if (const auto* next = snapshot->nextMeeting()) {
         copyText(summary.next, sizeof(summary.next), next->title);
+        summary.nextStartsAtEpoch = snapshot->nextMeetingStartsAtEpoch;
         copyText(summary.nextDetail, sizeof(summary.nextDetail), next->subtitle);
       }
       for (uint8_t index = 0; index < TodaySummary::MAX_PRIORITIES; ++index) {
@@ -69,6 +71,7 @@ void loadTodaySummary(TodaySummary& summary) {
         copyText(line.id, sizeof(line.id), apps.apps[index].id);
         copyText(line.label, sizeof(line.label), apps.apps[index].label);
         copyText(line.summary, sizeof(line.summary), apps.apps[index].summary);
+        line.urgency = apps.apps[index].urgency;
         if (const auto* first = apps.itemAt(apps.apps[index], 0)) {
           std::snprintf(line.top, sizeof(line.top), "%s%s%s", first->title, first->subtitle[0] != '\0' ? " · " : "",
                         first->subtitle);

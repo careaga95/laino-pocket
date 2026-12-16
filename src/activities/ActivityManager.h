@@ -93,6 +93,8 @@ class ActivityManager {
   void goToLibrary();
   void goToBrowser();
   void goToPocket(bool readings = false);
+  // Sync Hari quietly over the Laino Home frame, then return Home.
+  void refreshHomeFromHari();
   void goToLainoApp(uint8_t appIndex);
   void goToPlugins(bool showOpds);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);

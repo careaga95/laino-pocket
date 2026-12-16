@@ -47,6 +47,7 @@ struct PocketSnapshot {
   SnapshotSection sections[MAX_SNAPSHOT_SECTIONS]{};
   std::unique_ptr<SnapshotItem[]> items;
   uint8_t nextMeetingIndex = INVALID_SNAPSHOT_ITEM_INDEX;
+  uint64_t nextMeetingStartsAtEpoch = 0;  // optional; 0 for unknown or all-day
   uint8_t priorityIndices[MAX_TODAY_PRIORITIES] = {INVALID_SNAPSHOT_ITEM_INDEX, INVALID_SNAPSHOT_ITEM_INDEX,
                                                    INVALID_SNAPSHOT_ITEM_INDEX};
   uint8_t sectionCount = 0;

@@ -83,6 +83,9 @@ AppsParseResult parseAppsDocument(const char* json, const size_t jsonLength, App
     if (result != AppsParseResult::Success) return result;
     result = copyText(source["summary"], app.summary, false);
     if (result != AppsParseResult::Success) return result;
+    // Optional and newer than the protocol: anything but 0-2 reads as 0.
+    const JsonVariantConst urgency = source["urgency"];
+    app.urgency = urgency.is<unsigned>() && urgency.as<unsigned>() <= 2 ? urgency.as<uint8_t>() : 0;
     app.firstItem = parsed.itemCount;
     JsonVariantConst items = source["items"];
     if (!items.isNull()) {
