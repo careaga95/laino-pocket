@@ -323,6 +323,32 @@ void LainoHomeActivity::loop() {
   }
 }
 
+// "Siguiente · en 40 min · 3 más hoy": how long until the next meeting, from
+// the clock at draw time, and how many more the day holds. Each part is left
+// out when it is unknown.
+void LainoHomeActivity::formatNextLabel(char* buffer, const size_t capacity) const {
+  int written = std::snprintf(buffer, capacity, "%s", tr(STR_LAINO_TODAY_NEXT));
+  time_t now = 0;
+  constexpr time_t EARLIEST_PLAUSIBLE_UTC = 1704067200;  // 2024-01-01
+  if (summary.next[0] != '\0' && summary.nextStartsAtEpoch != 0 && halClock.utcEpoch(now) &&
+      now >= EARLIEST_PLAUSIBLE_UTC && written > 0 && static_cast<size_t>(written) < capacity) {
+    const int64_t minutes = (static_cast<int64_t>(summary.nextStartsAtEpoch) - static_cast<int64_t>(now)) / 60;
+    if (minutes <= 0) {
+      written += std::snprintf(buffer + written, capacity - written, " · %s", tr(STR_LAINO_NOW));
+    } else if (minutes < 90) {
+      written += std::snprintf(buffer + written, capacity - written, tr(STR_LAINO_IN_MINUTES_FORMAT),
+                               static_cast<int>(minutes));
+    } else if (minutes < 24 * 60) {
+      written += std::snprintf(buffer + written, capacity - written, tr(STR_LAINO_IN_HOURS_FORMAT),
+                               static_cast<int>(minutes / 60));
+    }
+  }
+  if (summary.agenda > 1 && written > 0 && static_cast<size_t>(written) < capacity) {
+    std::snprintf(buffer + written, capacity - written, tr(STR_LAINO_MORE_TODAY_FORMAT),
+                  static_cast<unsigned>(summary.agenda - 1));
+  }
+}
+
 void LainoHomeActivity::renderToday(const int x, const int y, const int width) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int textX = x + 14;
@@ -348,7 +374,11 @@ void LainoHomeActivity::renderToday(const int x, const int y, const int width) c
     }
     agendaY = y + URGENT_HEIGHT + 8;
   }
-  renderer.drawText(SMALL_FONT_ID, textX, agendaY + 4, tr(STR_LAINO_TODAY_NEXT), true, EpdFontFamily::BOLD);
+  char nextLabel[64];
+  formatNextLabel(nextLabel, sizeof(nextLabel));
+  renderer.drawText(SMALL_FONT_ID, textX, agendaY + 4,
+                    renderer.truncatedText(SMALL_FONT_ID, nextLabel, textWidth, EpdFontFamily::BOLD).c_str(), true,
+                    EpdFontFamily::BOLD);
   const char* next = summary.next[0] != '\0' ? summary.next
                      : summary.synced        ? tr(STR_LAINO_NOTHING_NEXT)
                                              : tr(STR_LAINO_NOT_SYNCED);

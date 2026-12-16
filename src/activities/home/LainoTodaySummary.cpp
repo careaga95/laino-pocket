@@ -34,6 +34,7 @@ void loadTodaySummary(TodaySummary& summary) {
       summary.refreshAfterEpoch = snapshot->refreshAfterEpoch;
       if (const auto* next = snapshot->nextMeeting()) {
         copyText(summary.next, sizeof(summary.next), next->title);
+        summary.nextStartsAtEpoch = snapshot->nextMeetingStartsAtEpoch;
         copyText(summary.nextDetail, sizeof(summary.nextDetail), next->subtitle);
       }
       for (uint8_t index = 0; index < TodaySummary::MAX_PRIORITIES; ++index) {

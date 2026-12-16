@@ -44,6 +44,7 @@ class LainoHomeActivity final : public Activity {
   void buildItems();
   void activate(uint8_t index);
   void writeNote();
+  void formatNextLabel(char* buffer, size_t capacity) const;
   void moveList(int delta);
   void moveMosaic(int rowDelta, int colDelta);
   [[nodiscard]] bool mosaic() const;

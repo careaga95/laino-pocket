@@ -36,6 +36,7 @@ TEST(PocketHariContract, FullestSnapshotFromHariParses) {
   EXPECT_EQ(snapshot.sectionCount, pocket::MAX_SNAPSHOT_SECTIONS);
   EXPECT_GT(snapshot.itemCount, 0);
   EXPECT_EQ(snapshot.priorityCount, pocket::MAX_TODAY_PRIORITIES);
+  EXPECT_GT(snapshot.nextMeetingStartsAtEpoch, 0U);
 }
 
 TEST(PocketHariContract, FullestReadingManifestFromHariParses) {

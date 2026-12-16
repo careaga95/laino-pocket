@@ -21,6 +21,7 @@ struct TodaySummary {
   uint64_t generatedAtEpoch = 0;
   uint64_t refreshAfterEpoch = 0;  // Hari's hint for the next sync
   char next[73]{};
+  uint64_t nextStartsAtEpoch = 0;  // 0 when unknown or all-day
   char nextDetail[97]{};
   char priorities[MAX_PRIORITIES][73]{};
   uint8_t priorityCount = 0;
