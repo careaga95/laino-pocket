@@ -31,6 +31,7 @@ void loadTodaySummary(TodaySummary& summary) {
     } else if (cache.loadBest(*snapshot).result == pocket::CacheResult::Success && !snapshot->fixture) {
       summary.synced = true;
       summary.generatedAtEpoch = snapshot->generatedAtEpoch;
+      summary.refreshAfterEpoch = snapshot->refreshAfterEpoch;
       if (const auto* next = snapshot->nextMeeting()) {
         copyText(summary.next, sizeof(summary.next), next->title);
         copyText(summary.nextDetail, sizeof(summary.nextDetail), next->subtitle);

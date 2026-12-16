@@ -19,6 +19,7 @@ struct TodaySummary {
   };
   bool synced = false;
   uint64_t generatedAtEpoch = 0;
+  uint64_t refreshAfterEpoch = 0;  // Hari's hint for the next sync
   char next[73]{};
   char nextDetail[97]{};
   char priorities[MAX_PRIORITIES][73]{};

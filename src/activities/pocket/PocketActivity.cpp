@@ -40,6 +40,22 @@ bool canJoinSavedWifi() {
   return WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid()).has_value();
 }
 
+// Joins the last saved network without the WiFi screen, for the quiet Home
+// refresh. Blocks up to 10 s, like the sleep-time join in main.cpp.
+bool joinSavedWifiQuietly() {
+  WIFI_STORE.loadFromFile();
+  const auto cred = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
+  if (!cred) return false;
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(cred->ssid.c_str(), cred->password.c_str());
+  const unsigned long deadline = millis() + 10000;
+  while (!wifiConnected() && millis() < deadline) delay(100);
+  if (wifiConnected()) return true;
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  return false;
+}
+
 bool currentUtcEpoch(uint64_t& epoch) {
   time_t now = 0;
   // An RTC that lost power reads near 2000; treat any pre-2024 time as unknown.
@@ -253,6 +269,20 @@ void PocketActivity::runNextSyncStep() {
     syncPlan.clear();
   }
   finishSync();
+}
+
+// Keeps the Laino Home frame (the framebuffer still holds it) and only swaps
+// its button-hint strip for a one-line status, with a fast partial refresh.
+void PocketActivity::renderRefreshStrip() {
+  if (!autoSyncPending && !workerRunning) return;  // about to go Home: draw nothing
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int height = metrics.buttonHintsHeight;
+  const int y = renderer.getScreenHeight() - height;
+  renderer.fillRect(0, y, renderer.getScreenWidth(), height, false);
+  renderer.drawLine(0, y, renderer.getScreenWidth(), y);
+  renderer.drawCenteredText(SMALL_FONT_ID, y + (height - renderer.getLineHeight(SMALL_FONT_ID)) / 2,
+                            tr(STR_LAINO_REFRESHING), true);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void PocketActivity::finishSync() {
@@ -793,7 +823,17 @@ void PocketActivity::loop() {
 
   if (autoSyncPending && initialRenderComplete) {
     autoSyncPending = false;
+    if (entry == Entry::RefreshHome && !wifiConnected() && !joinSavedWifiQuietly()) {
+      onGoHome();
+      return;
+    }
     requestSync();
+    return;
+  }
+  // A quiet Home refresh that cannot sync (no WiFi, low battery, not due) or
+  // has finished hands straight back to Home, which redraws from the caches.
+  if (entry == Entry::RefreshHome && initialRenderComplete && !workerRunning && !syncPlan.active()) {
+    onGoHome();
     return;
   }
 
@@ -1305,6 +1345,11 @@ void PocketActivity::renderReadings(const Rect& content) {
 }
 
 void PocketActivity::render(RenderLock&&) {
+  if (entry == Entry::RefreshHome) {
+    renderRefreshStrip();
+    initialRenderComplete = true;
+    return;
+  }
   renderer.clearScreen();
 
   const auto& metrics = UITheme::getInstance().getMetrics();

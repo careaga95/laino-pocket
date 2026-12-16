@@ -1,6 +1,7 @@
 #include "LainoHomeActivity.h"
 
 #include <GfxRenderer.h>
+#include <HalClock.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <variant>
 
 #include "CrossPointSettings.h"
@@ -35,6 +37,21 @@ constexpr int SYSTEM_ROW = 48;
 constexpr int GAP = 8;
 constexpr int TODAY_HEIGHT = 128;
 constexpr int URGENT_HEIGHT = 76;
+
+// Deep sleep restarts the chip, so this resets on every wake: the first Home
+// after turning the X3 on refreshes once, later visits do not.
+bool refreshTriedThisWake = false;
+
+// Same rule as the Pocket screen: due when Hari's hint has passed. An unknown
+// clock (pre-2024) waits for a manual sync rather than syncing on every wake.
+bool hariRefreshDue(const laino::TodaySummary& summary) {
+  if (!summary.synced) return false;
+  if (summary.refreshAfterEpoch == 0) return true;
+  time_t now = 0;
+  constexpr time_t EARLIEST_PLAUSIBLE_UTC = 1704067200;  // 2024-01-01
+  return halClock.utcEpoch(now) && now >= EARLIEST_PLAUSIBLE_UTC &&
+         static_cast<uint64_t>(now) >= summary.refreshAfterEpoch;
+}
 
 void copyText(char* destination, const size_t capacity, const char* source) {
   std::snprintf(destination, capacity, "%s", source == nullptr ? "" : source);
@@ -70,6 +87,9 @@ void LainoHomeActivity::onEnter() {
   loadContinueReading();
   buildItems();
   selected = 0;
+  refreshAfterRender = !refreshTriedThisWake && hariRefreshDue(summary);
+  refreshTriedThisWake = true;
+  rendered = false;
   requestUpdate();
 }
 
@@ -270,6 +290,12 @@ void LainoHomeActivity::moveMosaic(const int rowDelta, const int colDelta) {
 
 void LainoHomeActivity::loop() {
   using Button = MappedInputManager::Button;
+  // Show the cached Home first, then refresh it from Hari in place.
+  if (refreshAfterRender && rendered) {
+    refreshAfterRender = false;
+    activityManager.refreshHomeFromHari();
+    return;
+  }
   // Hold OK: open the most urgent app. Hari lists apps most urgent first, so
   // that is the first one; with no apps synced, fall back to Hari's Today.
   if (mappedInput.wasLongPressed(Button::Confirm, URGENT_HOLD_MS)) {
@@ -463,4 +489,5 @@ void LainoHomeActivity::render(RenderLock&&) {
                                             mosaic() ? "<" : tr(STR_DIR_UP), mosaic() ? ">" : tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
+  rendered = true;
 }

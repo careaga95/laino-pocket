@@ -20,7 +20,8 @@ struct Rect;
 class PocketActivity final : public Activity {
  public:
   // Where Pocket opens; Back from that view returns to Home.
-  enum class Entry : uint8_t { Today, Readings };
+  // RefreshHome: sync quietly over the Laino Home frame, then go back Home.
+  enum class Entry : uint8_t { Today, Readings, RefreshHome };
 
  private:
   enum class SyncNotice : uint8_t {
@@ -124,6 +125,7 @@ class PocketActivity final : public Activity {
   [[nodiscard]] bool selectedReadingDownloaded() const;
   [[nodiscard]] bool canSync() const { return credentialPresent && !credentialNeedsAttention; }
   [[nodiscard]] bool refreshDue() const;
+  void renderRefreshStrip();
   [[nodiscard]] const char* headerLabel() const;
   [[nodiscard]] const char* sectionLabel(const pocket::SnapshotSection& section) const;
   [[nodiscard]] const pocket::SnapshotSection* selectedSection() const;

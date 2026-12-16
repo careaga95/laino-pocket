@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -34,6 +35,8 @@ class LainoHomeActivity final : public Activity {
   uint8_t itemApp[MAX_ITEMS]{};  // app index for Item::App rows
   uint8_t pendingNotes = 0;      // quick notes waiting for the next sync
   bool noteOutboxFull = false;
+  bool refreshAfterRender = false;    // first Home after waking, when Hari is due
+  std::atomic<bool> rendered{false};  // set by the render task
   uint8_t itemCount = 0;
   uint8_t selected = 0;
 
