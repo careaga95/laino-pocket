@@ -33,6 +33,8 @@ constexpr int ICON = 32;
 constexpr int LIST_ROW = 60;
 constexpr int SYSTEM_ROW = 48;
 constexpr int GAP = 8;
+constexpr int TODAY_HEIGHT = 128;
+constexpr int URGENT_HEIGHT = 76;
 
 void copyText(char* destination, const size_t capacity, const char* source) {
   std::snprintf(destination, capacity, "%s", source == nullptr ? "" : source);
@@ -299,27 +301,50 @@ void LainoHomeActivity::loop() {
 
 void LainoHomeActivity::renderToday(const int x, const int y, const int width) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  constexpr int HEIGHT = 128;
-  renderer.drawRoundedRect(x, y, width, HEIGHT, 2, metrics.controlRadius, true);
   const int textX = x + 14;
   const int textWidth = width - 28;
-  renderer.drawText(SMALL_FONT_ID, textX, y + 10, tr(STR_LAINO_TODAY_NEXT), true, EpdFontFamily::BOLD);
+  // Hari lists apps most urgent first. When the first one needs attention it
+  // owns the top half in inverted black, the one thing to read at a glance;
+  // the agenda drops to the lower half.
+  const laino::TodaySummary::AppLine* urgent =
+      summary.appCount > 0 && summary.apps[0].urgency > 0 ? &summary.apps[0] : nullptr;
+  int agendaY = y;
+  if (urgent != nullptr) {
+    renderer.fillRoundedRect(x, y, width, URGENT_HEIGHT, metrics.controlRadius, Color::Black);
+    char heading[48];
+    std::snprintf(heading, sizeof(heading), "%s · %s", tr(STR_LAINO_NOW), urgent->label);
+    renderer.drawText(SMALL_FONT_ID, textX, y + 10, renderer.truncatedText(SMALL_FONT_ID, heading, textWidth).c_str(),
+                      false, EpdFontFamily::BOLD);
+    renderer.drawText(UI_12_FONT_ID, textX, y + 28,
+                      renderer.truncatedText(UI_12_FONT_ID, urgent->summary, textWidth).c_str(), false,
+                      EpdFontFamily::BOLD);
+    if (urgent->top[0] != '\0') {
+      renderer.drawText(SMALL_FONT_ID, textX, y + 54,
+                        renderer.truncatedText(SMALL_FONT_ID, urgent->top, textWidth).c_str(), false);
+    }
+    agendaY = y + URGENT_HEIGHT + 8;
+  }
+  renderer.drawText(SMALL_FONT_ID, textX, agendaY + 4, tr(STR_LAINO_TODAY_NEXT), true, EpdFontFamily::BOLD);
   const char* next = summary.next[0] != '\0' ? summary.next
                      : summary.synced        ? tr(STR_LAINO_NOTHING_NEXT)
                                              : tr(STR_LAINO_NOT_SYNCED);
-  renderer.drawText(UI_12_FONT_ID, textX, y + 28, renderer.truncatedText(UI_12_FONT_ID, next, textWidth).c_str(), true,
-                    EpdFontFamily::BOLD);
-  if (summary.nextDetail[0] != '\0') {
-    renderer.drawText(SMALL_FONT_ID, textX, y + 54,
-                      renderer.truncatedText(SMALL_FONT_ID, summary.nextDetail, textWidth).c_str(), true);
+  renderer.drawText(UI_12_FONT_ID, textX, agendaY + 22, renderer.truncatedText(UI_12_FONT_ID, next, textWidth).c_str(),
+                    true, EpdFontFamily::BOLD);
+  // Without an urgent app there is room for the detail and today's priority.
+  if (urgent == nullptr) {
+    if (summary.nextDetail[0] != '\0') {
+      renderer.drawText(SMALL_FONT_ID, textX, agendaY + 48,
+                        renderer.truncatedText(SMALL_FONT_ID, summary.nextDetail, textWidth).c_str(), true);
+    }
+    if (summary.priorityCount > 0) {
+      char priority[96];
+      std::snprintf(priority, sizeof(priority), "%s: %s", tr(STR_LAINO_TODAY_PRIORITY), summary.priorities[0]);
+      renderer.drawText(SMALL_FONT_ID, textX, agendaY + 70,
+                        renderer.truncatedText(SMALL_FONT_ID, priority, textWidth).c_str(), true, EpdFontFamily::BOLD);
+    }
   }
-  renderer.drawLine(textX, y + 76, x + width - 14, y + 76);
-  renderer.drawText(SMALL_FONT_ID, textX, y + 84, tr(STR_LAINO_TODAY_PRIORITY), true, EpdFontFamily::BOLD);
-  if (summary.priorityCount > 0) {
-    renderer.drawText(UI_10_FONT_ID, textX, y + 102,
-                      renderer.truncatedText(UI_10_FONT_ID, summary.priorities[0], textWidth).c_str(), true,
-                      EpdFontFamily::BOLD);
-  }
+  // A hairline closes the block instead of a box: the list below reads as one surface.
+  renderer.drawLine(x, y + TODAY_HEIGHT - 1, x + width, y + TODAY_HEIGHT - 1);
 }
 
 void LainoHomeActivity::drawRow(const int x, const int y, const int width, const int height, const uint8_t index,
@@ -332,7 +357,8 @@ void LainoHomeActivity::drawRow(const int x, const int y, const int width, const
   if (isSelected) renderer.fillRoundedRect(iconX - 3, iconY - 3, ICON + 6, ICON + 6, 6, Color::White);
   renderer.drawIcon(iconAt(index), iconX, iconY, ICON);
   const int textX = iconX + ICON + 14;
-  const int textWidth = x + width - textX - 12;
+  const bool urgent = item == Item::App && summary.apps[itemApp[index]].urgency > 0;
+  const int textWidth = x + width - textX - (urgent ? 36 : 12);
   char detail[80];
   itemDetail(index, detail, sizeof(detail));
   const bool twoLines = detail[0] != '\0';
@@ -343,6 +369,12 @@ void LainoHomeActivity::drawRow(const int x, const int y, const int width, const
   if (twoLines) {
     renderer.drawText(SMALL_FONT_ID, textX, y + 34, renderer.truncatedText(SMALL_FONT_ID, detail, textWidth).c_str(),
                       !isSelected);
+  }
+  // Urgent apps carry a dot at the edge, so the list scans like the sleep screen.
+  if (urgent) {
+    const int dot = summary.apps[itemApp[index]].urgency > 1 ? 12 : 8;
+    renderer.fillRoundedRect(x + width - 12 - dot, y + (height - dot) / 2, dot, dot, dot / 2,
+                             isSelected ? Color::White : Color::Black);
   }
 }
 
@@ -382,7 +414,7 @@ void LainoHomeActivity::renderList(const int top) {
   const int width = renderer.getScreenWidth() - SIDE * 2;
   int y = top;
   renderToday(SIDE, y, width);
-  y += 128 + 14;
+  y += TODAY_HEIGHT + 10;
   for (uint8_t index = 0; index < itemCount; ++index) {
     const Item item = items[index];
     const bool system = item == Item::Library || item == Item::Transfer || item == Item::Settings;
