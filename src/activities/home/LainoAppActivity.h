@@ -6,7 +6,9 @@
 #include "activities/pocket/PocketApps.h"
 
 // One Laino app's summary and items from Hari's apps document (Lotu renewals,
-// ...). Read-only: Up/Down move the selection, Back returns Home.
+// ...). Read-only, so it reads like a page rather than a menu: every item in
+// full (wrapped, nothing truncated mid-word), a page counter, and the side
+// buttons turn pages. Back returns Home.
 class LainoAppActivity final : public Activity {
  public:
   LainoAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, uint8_t appIndex)
@@ -21,7 +23,8 @@ class LainoAppActivity final : public Activity {
   uint8_t appIndex;
   pocket::AppsDocument document;
   bool loaded = false;
-  int selected = 0;
+  int page = 0;
+  int pageCount = 1;  // set by render(), which measures the items
 
   [[nodiscard]] const pocket::AppEntry* app() const;
 };
