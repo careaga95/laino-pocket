@@ -14,7 +14,7 @@ struct TodaySummary {
     char id[17]{};
     char label[25]{};
     char summary[97]{};
-    char top[97]{};  // first item, e.g. the most urgent renewal
+    char top[97]{};       // first item, e.g. the most urgent renewal
     uint8_t urgency = 0;  // 1 = soon, 2 = now
   };
   bool synced = false;
